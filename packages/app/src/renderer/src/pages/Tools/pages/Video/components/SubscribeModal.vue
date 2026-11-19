@@ -38,7 +38,7 @@
 
         <n-form-item v-if="data.platform === 'douyu'">
           <template #label>
-            <span class="inline-flex">弹幕</span>
+            <span class="inline-flex">下载弹幕</span>
           </template>
           <n-switch v-model:value="data.options.danma" />
         </n-form-item>
