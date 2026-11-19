@@ -182,7 +182,7 @@
 
 ## 视频订阅管理
 
-管理视频订阅任务,自动检测并下载新视频。
+管理斗鱼、虎牙录播订阅，自动检测并下载新视频。
 
 ### 解析订阅信息
 
@@ -240,8 +240,11 @@
 ```json
 {
   "name": "我的订阅",
-  "platform": "bilibili",
-  "subId": "123456"
+  "platform": "douyu",
+  "subId": "3z97Jx5eydkY",
+  "roomId": "93589",
+  "enable": true,
+  "options": { "danma": true, "sendWebhook": false, "quality": "highest" }
 }
 ```
 
@@ -255,13 +258,13 @@
 
 | 参数名 | 类型   | 必填 | 说明    |
 | ------ | ------ | ---- | ------- |
-| id     | string | 是   | 订阅 ID |
+| id     | number | 是   | 订阅 ID |
 
 **请求示例:**
 
 ```json
 {
-  "id": "sub_123"
+  "id": 1
 }
 ```
 
@@ -275,7 +278,7 @@
 
 | 参数名   | 类型   | 必填 | 说明     |
 | -------- | ------ | ---- | -------- |
-| id       | string | 是   | 订阅 ID  |
+| id       | number | 是   | 订阅 ID  |
 | name     | string | 是   | 订阅名称 |
 | platform | string | 是   | 平台标识 |
 | subId    | string | 是   | 订阅标识 |
@@ -284,10 +287,13 @@
 
 ```json
 {
-  "id": "sub_123",
+  "id": 1,
   "name": "更新后的名称",
-  "platform": "bilibili",
-  "subId": "123456"
+  "platform": "douyu",
+  "subId": "3z97Jx5eydkY",
+  "roomId": "93589",
+  "enable": true,
+  "options": { "danma": true, "sendWebhook": false, "quality": "highest" }
 }
 ```
 
@@ -304,10 +310,14 @@
 ```json
 [
   {
-    "id": "sub_123",
+    "id": 1,
     "name": "我的订阅",
-    "platform": "bilibili",
-    "subId": "123456"
+    "platform": "douyu",
+    "subId": "3z97Jx5eydkY",
+    "roomId": "93589",
+    "enable": true,
+    "lastRunTime": 0,
+    "options": { "danma": true, "sendWebhook": false, "quality": "highest" }
   }
 ]
 ```
@@ -322,12 +332,24 @@
 
 | 参数名 | 类型   | 必填 | 说明    |
 | ------ | ------ | ---- | ------- |
-| id     | string | 是   | 订阅 ID |
+| id     | number | 是   | 订阅 ID |
 
 **请求示例:**
 
 ```json
 {
-  "id": "sub_123"
+  "id": 1
 }
 ```
+
+### 获取扫描状态
+
+**接口地址:** `GET /video/sub/status`
+
+返回全局扫描状态（是否运行、上次扫描、下次预计扫描、间隔、订阅数量），以及每项订阅的最近检查结果、错误、已记录录播数量和最近录播 ID。时间戳单位为毫秒；`lastResult` 为 `success`、`error` 或 `null`。已记录数量不代表下载成功数量。
+
+### 立即扫描全部
+
+**接口地址:** `POST /video/sub/checkAll`
+
+无需请求参数，仅检查已开启自动监听的订阅。接口立即返回 `{ "started": true }`；扫描已在运行时返回 `{ "started": false }`。通过扫描状态接口查看进度和各项结果。

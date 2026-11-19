@@ -388,7 +388,7 @@
 
   // ===== 视频订阅配置 =====
   video: {
-    subCheckInterval: 60, // 订阅检查间隔 (秒)
+    subCheckInterval: 60, // 订阅检查间隔 (分钟)
     subSavePath: "", // 订阅文件保存路径
   },
 

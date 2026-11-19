@@ -12,7 +12,7 @@
       </n-form-item>
       <n-form-item>
         <template #label> <Tip text="检查间隔" tip="设置太短没什么用"></Tip> </template>
-        <n-input-number v-model:value="config.video.subCheckInterval" min="0" step="30">
+        <n-input-number v-model:value="config.video.subCheckInterval" :min="1" :step="30">
           <template #suffix>分钟</template>
         </n-input-number>
       </n-form-item>

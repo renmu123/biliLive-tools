@@ -16,6 +16,10 @@ export default class VideoSubDataService {
     return this.videoSubDataModel.list(options);
   }
 
+  getSummary(options: { platform: "douyu" | "huya"; subId: string }) {
+    return this.videoSubDataModel.getSummary(options);
+  }
+
   delete(id: number) {
     return this.videoSubDataModel.deleteById(id);
   }

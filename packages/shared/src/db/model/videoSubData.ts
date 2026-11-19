@@ -47,6 +47,20 @@ export default class VideoSubDataModel extends BaseModel<BaseVideoSubData> {
     return this.insert(data);
   }
 
+  getSummary(options: { platform: "douyu" | "huya"; subId: string }) {
+    const summary = this.db
+      .prepare(
+        `SELECT COUNT(*) AS recordedCount, MAX(id) AS latestId FROM ${this.tableName} WHERE platform = ? AND subId = ?`,
+      )
+      .get(options.platform, options.subId) as { recordedCount: number; latestId: number | null };
+    const latest = summary.latestId
+      ? (this.db
+          .prepare(`SELECT videoId FROM ${this.tableName} WHERE id = ?`)
+          .get(summary.latestId) as { videoId: string } | undefined)
+      : undefined;
+    return { recordedCount: summary.recordedCount, latestVideoId: latest?.videoId ?? null };
+  }
+
   deleteById(id: number) {
     const sql = `DELETE FROM ${this.tableName} WHERE id = ?`;
     return this.db.prepare(sql).run(id);

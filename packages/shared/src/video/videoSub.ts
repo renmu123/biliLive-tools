@@ -15,6 +15,46 @@ import { sleep } from "../utils/index.js";
 
 import type { VideoSubItem } from "../db/model/videoSub.js";
 
+type ItemScanState = {
+  running: boolean;
+  lastScanTime: number;
+  lastResult: "success" | "error" | null;
+  lastError: string | null;
+};
+
+const itemScanStates = new Map<number, ItemScanState>();
+const itemRuns = new Map<number, Promise<void>>();
+let globalScanPromise: Promise<void> | null = null;
+let lastGlobalScanTime = 0;
+let nextScanTime = 0;
+
+export function getStatus() {
+  const items = videoSubService.list();
+  return {
+    running: globalScanPromise !== null,
+    lastScanTime: lastGlobalScanTime,
+    nextScanTime,
+    intervalMinutes: Math.max(1, appConfig?.data?.video?.subCheckInterval ?? 60),
+    totalCount: items.length,
+    activeCount: items.filter((item) => item.enable).length,
+    items: items.map((item) => {
+      const state = itemScanStates.get(item.id);
+      const summary = videoSubDataService.getSummary({
+        platform: item.platform,
+        subId: item.subId,
+      });
+      return {
+        id: item.id,
+        running: state?.running ?? false,
+        lastScanTime: state?.lastScanTime ?? item.lastRunTime,
+        lastResult: state?.lastResult ?? (item.lastRunTime ? "success" : null),
+        lastError: state?.lastError ?? null,
+        ...summary,
+      };
+    }),
+  };
+}
+
 /**
  * 保存订阅
  */
@@ -331,27 +371,75 @@ export async function check(id: number) {
   if (!appConfig?.data?.video?.subSavePath) {
     throw new Error("请先设置下载路径");
   }
-  await runTask(item);
+  await runItem(item);
 }
 
-export async function checkAll() {
-  const items = videoSubService.list();
-  const needCheckItems = items.filter((item) => item.enable);
-  if (needCheckItems.length !== 0) {
-    const savePath = appConfig?.data?.video?.subSavePath;
-    if (!savePath) {
-      throw new Error("请先设置下载路径");
-    }
-    await fs.ensureDir(savePath);
-  }
+function runItem(item: VideoSubItem) {
+  const existingRun = itemRuns.get(item.id);
+  if (existingRun) return existingRun;
 
-  for (const item of needCheckItems) {
+  const state: ItemScanState = itemScanStates.get(item.id) ?? {
+    running: false,
+    lastScanTime: item.lastRunTime,
+    lastResult: item.lastRunTime ? "success" : null,
+    lastError: null,
+  };
+  state.running = true;
+  itemScanStates.set(item.id, state);
+  const run = Promise.resolve().then(async () => {
     try {
       await runTask(item);
+      state.lastResult = "success";
+      state.lastError = null;
     } catch (error) {
-      logger.error(`订阅${item.name}失败`, error);
+      state.lastResult = "error";
+      state.lastError = error instanceof Error ? error.message : String(error);
+      throw error;
+    } finally {
+      state.running = false;
+      state.lastScanTime = Date.now();
+      itemRuns.delete(item.id);
     }
+  });
+  itemRuns.set(item.id, run);
+  return run;
+}
+
+export function checkAll() {
+  if (globalScanPromise) return globalScanPromise;
+  globalScanPromise = Promise.resolve().then(async () => {
+    try {
+      const needCheckItems = videoSubService.list().filter((item) => item.enable);
+      if (needCheckItems.length !== 0) {
+        const savePath = appConfig?.data?.video?.subSavePath;
+        if (!savePath) {
+          throw new Error("请先设置下载路径");
+        }
+        await fs.ensureDir(savePath);
+      }
+
+      for (const item of needCheckItems) {
+        try {
+          await runItem(item);
+        } catch (error) {
+          logger.error(`订阅${item.name}失败`, error);
+        }
+      }
+    } finally {
+      lastGlobalScanTime = Date.now();
+      globalScanPromise = null;
+    }
+  });
+  return globalScanPromise;
+}
+
+export function startCheckAll() {
+  if (globalScanPromise) return false;
+  if (videoSubService.list().some((item) => item.enable) && !appConfig?.data?.video?.subSavePath) {
+    throw new Error("请先设置下载路径");
   }
+  void checkAll().catch((error) => logger.error("手动检查订阅失败", error));
+  return true;
 }
 
 export async function createInterval() {
@@ -360,8 +448,15 @@ export async function createInterval() {
   } catch (error) {
     logger.error("检查订阅失败", error);
   } finally {
-    const interval = appConfig?.data?.video?.subCheckInterval ?? 60;
-    setTimeout(createInterval, interval * 60 * 1000);
+    const interval = Math.max(1, appConfig?.data?.video?.subCheckInterval ?? 60);
+    nextScanTime = Date.now() + interval * 60 * 1000;
+    setTimeout(
+      () => {
+        nextScanTime = 0;
+        void createInterval();
+      },
+      interval * 60 * 1000,
+    );
   }
 }
 
@@ -372,5 +467,8 @@ export default {
   update,
   parse,
   check,
+  checkAll,
+  startCheckAll,
+  getStatus,
   createInterval,
 };
