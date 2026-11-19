@@ -14,7 +14,7 @@ Webhook 功能可以让录播软件与 biliLive-tools 自动配合，实现录�
 - [oneliverec](https://www.oneliverec.cc)
 - 自定义Webhook
 - 虚拟录制
-- 下载订阅
+- 录播订阅
 
 ### B站录播姬
 

@@ -58,6 +58,7 @@
               'VideoMerge',
               'FlvRepair',
               'BiliDownload',
+              'VideoSubscribe',
               'recorder',
               'videoCut',
               'Queue',
@@ -321,7 +322,20 @@ const menuOptions = computed<MenuOption[]>(() => {
               name: "BiliDownload",
             },
           },
-          { default: () => "下载订阅" },
+          { default: () => "录播下载" },
+        ),
+    },
+    {
+      key: "VideoSubscribe",
+      label: () =>
+        h(
+          RouterLink,
+          {
+            to: {
+              name: "VideoSubscribe",
+            },
+          },
+          { default: () => "录播订阅" },
         ),
     },
     {
