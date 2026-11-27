@@ -18,6 +18,7 @@ import { createRecorderManager } from "./recorder/index.js";
 import { sendNotify } from "./notify.js";
 import { initDB } from "./db/index.js";
 import { statisticsService } from "./db/index.js";
+import { createConfigBackup, startAutoBackup } from "./backup.js";
 
 import type { GlobalConfig } from "@biliLive-tools/types";
 
@@ -75,6 +76,9 @@ const init = async (config: GlobalConfig) => {
   });
 
   await migrate();
+  void startAutoBackup(appConfig, config, () =>
+    createConfigBackup(config, container.resolve("videoPreset")),
+  ).catch((error) => logger.error("初始化自动备份失败", error));
   setFfmpegPath();
   try {
     const commentQueue = container.resolve("commentQueue");

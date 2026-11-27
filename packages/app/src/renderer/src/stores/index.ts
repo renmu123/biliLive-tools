@@ -275,6 +275,7 @@ export const useQueueStore = defineStore("queue", () => {
 export const useAppConfig = defineStore("appConfig", () => {
   // @ts-ignore
   const appConfig = ref<AppConfig>({
+    autoBackup: { enabled: false, interval: 7 * 24, directory: "" },
     tool: {
       home: {
         uploadPresetId: "",

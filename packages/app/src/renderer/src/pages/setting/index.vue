@@ -303,19 +303,8 @@
                 打开
               </n-button>
             </n-form-item>
-            <n-form-item>
-              <template #label>
-                <Tip
-                  text="配置"
-                  tip="导出配置文件，导入后重启应用生效，尽量保持版本一致，如果按钮无法使用，请参照常见问题进行手动备份"
-                ></Tip>
-              </template>
-              <n-button type="primary" @click="exportSettingZip" :loading="exportLoading"
-                >导出配置</n-button
-              >
-              <n-button type="primary" style="margin-left: 10px" @click="importSettingZip"
-                >导入配置</n-button
-              >
+            <n-form-item label="备份">
+              <n-button @click="backupSettingVisible = true">备份设置</n-button>
             </n-form-item>
           </n-form>
         </n-tab-pane>
@@ -451,6 +440,13 @@
 
   <!-- 检查更新弹框 -->
   <CheckUpdateModal v-model:visible="checkUpdateVisible" />
+  <BackupSettingDialog
+    v-model:visible="backupSettingVisible"
+    v-model:data="config.autoBackup"
+    :export-loading="exportLoading"
+    @export-backup="exportSettingZip"
+    @import-backup="importSettingZip"
+  />
 </template>
 
 <script setup lang="ts">
@@ -473,6 +469,7 @@ import OtherSetting from "./OtherSetting.vue";
 import AISetting from "./AISetting.vue";
 import VirtualRecordSetting from "./VirtualRecordSetting.vue";
 import CheckUpdateModal from "@renderer/components/checkUpdateModal.vue";
+import BackupSettingDialog from "./BackupSettingDialog.vue";
 // import TranslateSetting from "./TranslateSetting.vue";
 import { useAppConfig } from "@renderer/stores";
 import { cloneDeep } from "lodash-es";
@@ -491,6 +488,7 @@ const notice = useNotification();
 const router = useRouter();
 const appConfigStore = useAppConfig();
 const showModal = defineModel<boolean>({ required: true, default: false });
+const backupSettingVisible = ref(false);
 const isWeb = computed(() => window.isWeb);
 const { breakpoint, isMobile } = useBreakpoints();
 const labelWidth = computed(() => {
@@ -503,6 +501,7 @@ const labelWidth2 = computed(() => {
 
 // @ts-ignore
 const config: Ref<AppConfig> = ref({
+  autoBackup: { enabled: false, interval: 7 * 24, directory: "" },
   task: {
     maxNum: 300,
     ffmpegMaxNum: 3,
@@ -895,6 +894,7 @@ const confirmImportSettingZip = async (file: File) => {
   await confirm.warning({
     content: "导入成功，重启应用后生效",
   });
+  backupSettingVisible.value = false;
   showModal.value = false;
 };
 

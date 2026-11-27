@@ -104,7 +104,11 @@ export class AppConfig extends Config {
     // 16位随机密码，包含大小写字母和数字
     APP_DEFAULT_CONFIG.passKey = Math.random().toString(36).slice(-16);
 
-    const initData = defaultsDeep(data, APP_DEFAULT_CONFIG);
+    const initData = defaultsDeep(
+      data,
+      { autoBackup: { directory: path.join(path.dirname(filepath), "backup") } },
+      APP_DEFAULT_CONFIG,
+    );
     super.init(filepath, initData);
   }
   /** withCache 为 true 时读取内存缓存，默认重新读取文件并刷新缓存。 */

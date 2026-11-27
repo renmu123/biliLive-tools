@@ -640,6 +640,13 @@ export type SyncConfig = {
 
 // 全局配置
 export interface AppConfig {
+  autoBackup: {
+    enabled: boolean;
+    /** 备份间隔，单位：小时 */
+    interval: number;
+    /** 留空使用软件数据目录下的 backup 文件夹 */
+    directory: string;
+  };
   logLevel: any;
   /** 允许自定义可执行文件地址 */
   customExecPath: boolean;

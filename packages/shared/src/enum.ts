@@ -31,6 +31,11 @@ export enum LLMType {
 }
 
 export const APP_DEFAULT_CONFIG: AppConfig = {
+  autoBackup: {
+    enabled: false,
+    interval: 7 * 24,
+    directory: "",
+  },
   logLevel: "debug",
   uploadCrashReport: false,
   autoUpdate: true,

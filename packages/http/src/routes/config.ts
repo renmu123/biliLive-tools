@@ -7,8 +7,8 @@ import Router from "@koa/router";
 import { appConfig, container } from "../index.js";
 import multer from "../middleware/multer.js";
 import { _send } from "@biliLive-tools/shared/notify.js";
-import { getTempPath } from "@biliLive-tools/shared/utils/index.js";
-import { reconnectDB, backupDB, closeDB } from "@biliLive-tools/shared/db/index.js";
+import { createConfigBackup } from "@biliLive-tools/shared/backup.js";
+import { reconnectDB, closeDB } from "@biliLive-tools/shared/db/index.js";
 
 const router = new Router({
   prefix: "/config",
@@ -124,82 +124,12 @@ router.post("/reset-bin", async (ctx) => {
   }
 });
 
-async function exportConfig(opts: {
-  configPath: string;
-  videoPresetPath: string;
-  danmuPresetPath: string;
-  ffmpegPresetPath: string;
-  coverPath: string;
-  dbPath: string;
-  usedImageSet: Set<string | undefined>;
-}) {
-  async function addToZip(file: string) {
-    if (await fs.pathExists(file)) {
-      zip.file(path.parse(file).base, await fs.readFile(file));
-    }
-  }
-  async function AddCoverToZip(dir: string) {
-    if (!(await fs.pathExists(dir))) return;
-    // 遍历coverPath文件夹
-    const files = await fs.readdir(dir);
-    for (const file of files) {
-      const filePath = path.join(dir, file);
-      if (fs.statSync(filePath).isDirectory()) continue;
-
-      const name = path.basename(file);
-      if (!opts.usedImageSet.has(name)) continue;
-
-      if (await fs.pathExists(filePath)) {
-        zip.folder("cover")?.file(name, await fs.readFile(filePath));
-      }
-    }
-  }
-
-  const zip = new JSZip();
-  await Promise.all([
-    addToZip(opts.configPath),
-    addToZip(opts.videoPresetPath),
-    addToZip(opts.danmuPresetPath),
-    addToZip(opts.ffmpegPresetPath),
-    addToZip(opts.dbPath),
-    AddCoverToZip(opts.coverPath),
-  ]);
-
-  // 生成 ZIP 文件
-  const content = zip.generateNodeStream({ type: "nodebuffer" });
-  return content;
-}
-
 router.get("/export", async (ctx) => {
   try {
-    const globalConfig = container.resolve("globalConfig");
-    const { configPath, videoPresetPath, danmuPresetPath, ffmpegPresetPath, userDataPath } =
-      globalConfig;
-    const coverPath = path.join(userDataPath, "cover");
-
-    const preset = container.resolve("videoPreset");
-    const videoPresets = await preset.list();
-    const usedImages = videoPresets
-      .map((item) => item.config.cover)
-      .filter((cover) => cover && !path.isAbsolute(cover));
-
-    const usedImageSet: Set<string | undefined> = new Set(usedImages);
-    const tempDir = getTempPath();
-    const backupPath = path.join(tempDir, "biliLive-tools");
-    await fs.ensureDir(backupPath);
-    const dbPath = path.join(backupPath, "app.db");
-    await backupDB(dbPath);
-
-    const buffer = await exportConfig({
-      configPath,
-      videoPresetPath,
-      danmuPresetPath,
-      ffmpegPresetPath,
-      coverPath,
-      dbPath,
-      usedImageSet,
-    });
-    ctx.body = buffer;
+    ctx.body = await createConfigBackup(
+      container.resolve("globalConfig"),
+      container.resolve("videoPreset"),
+    );
   } catch (e) {
     console.log(e);
     ctx.status = 500;
