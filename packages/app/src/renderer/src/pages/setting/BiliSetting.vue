@@ -87,7 +87,7 @@
         </template>
         <n-switch v-model:value="config.biliUpload.useUploadPartPersistence" />
       </n-form-item>
-      <n-form-item>
+      <n-form-item style="display: none">
         <template #label>
           <Tip
             text="自动更新帐号授权"
