@@ -214,7 +214,7 @@
         <template #label>
           <Tip
             text="联合投稿"
-            tip="每次加载预设后清空联合投稿合作者（不保存到配置文件），必剪接口无法使用"
+            tip="每次加载预设后清空联合投稿合作者（不保存到配置文件）"
           ></Tip>
         </template>
         <div class="staff-section">

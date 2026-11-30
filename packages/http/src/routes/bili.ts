@@ -10,7 +10,6 @@ import {
   formatDesc,
   uuid,
 } from "@biliLive-tools/shared/utils/index.js";
-import { appConfig } from "../index.js";
 import type { BiliupConfig, PartTitleFormatOptions } from "@biliLive-tools/types";
 
 const router = new Router({
@@ -128,12 +127,6 @@ router.post("/upload", async (ctx) => {
     ctx.status = 400;
     return;
   }
-  if (data.config.staffs && data.config.staffs.length > 0) {
-    if (appConfig?.get("biliUpload")?.useBCutAPI) {
-      throw new Error("联合投稿暂不支持必剪接口");
-    }
-  }
-
   if (data.vid) {
     const task = await biliApi.editMedia(data.vid as number, data.videos, data.config, data.uid, {
       afterUploadDeletAction: data.options?.removeOriginAfterUploadCheck
