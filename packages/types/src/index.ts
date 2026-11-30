@@ -1186,9 +1186,9 @@ export interface BiliUser {
     [key: string]: any;
   };
   expires: number;
-  accessToken: string;
-  refreshToken: string;
-  platform: "TV";
+  accessToken?: string;
+  refreshToken?: string;
+  platform: "TV" | "Web";
 }
 
 export interface DouyuLoginCookies {

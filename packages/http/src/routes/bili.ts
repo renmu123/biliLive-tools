@@ -2,7 +2,7 @@
 import { omit } from "lodash-es";
 
 import { biliApi, validateBiliupConfig } from "@biliLive-tools/shared/task/bili.js";
-import { TvQrcodeLogin } from "@renmu/bili-api";
+import { WebQrcodeLogin } from "@biliLive-tools/shared/biliLogin.js";
 import {
   formatTitle,
   formatSeasonTitle,
@@ -158,7 +158,7 @@ router.post("/upload", async (ctx) => {
 // 登录相关
 const loginObj: {
   [id: string]: {
-    client: TvQrcodeLogin;
+    client: WebQrcodeLogin;
     res: string;
     status: "scan" | "completed" | "error";
     failReason: string;
@@ -166,38 +166,48 @@ const loginObj: {
   };
 } = {};
 router.post("/login", async (ctx) => {
-  const tv = new TvQrcodeLogin();
+  const web = new WebQrcodeLogin();
   const id = uuid();
   loginObj[id] = {
-    client: tv,
+    client: web,
     res: "",
     status: "scan",
     failReason: "",
   };
-  tv.on("error", (res) => {
-    console.log("error", res);
-    loginObj[id].res = JSON.stringify(res);
-    loginObj[id].failReason = res.message;
+  web.on("error", (error) => {
+    loginObj[id].failReason = error.message;
     loginObj[id].status = "error";
   });
-  tv.on("scan", (res) => {
-    console.log("scan", res);
-    loginObj[id].res = JSON.stringify(res);
+  web.on("scan", (message) => {
+    loginObj[id].res = message;
     loginObj[id].status = "scan";
   });
-  tv.on("completed", async (res) => {
-    loginObj[id].res = JSON.stringify(res);
+  web.on("completed", async (user) => {
     try {
-      const data = res.data;
-      await biliApi.addUser(data);
-      loginObj[id].uid = data.mid;
+      await biliApi.addWebUser(user);
+      loginObj[id].uid = user.mid;
       loginObj[id].status = "completed";
     } catch (error) {
       loginObj[id].failReason = error instanceof Error ? error.message : String(error);
       loginObj[id].status = "error";
     }
   });
-  const url = await tv.login();
+  let url: string;
+  try {
+    url = await web.login();
+  } catch (error) {
+    web.interrupt();
+    delete loginObj[id];
+    throw error;
+  }
+  // 浏览器关闭或断网时也释放登录会话。
+  setTimeout(
+    () => {
+      web.interrupt();
+      delete loginObj[id];
+    },
+    10 * 60 * 1000,
+  ).unref();
 
   ctx.body = {
     url,
@@ -218,8 +228,11 @@ router.post("/login/cancel", async (ctx) => {
     ctx.status = 400;
     return;
   }
-  const tv = loginInfo.client;
-  tv.interrupt();
+  loginInfo.client.interrupt();
+  if (loginInfo.status === "scan") {
+    loginInfo.status = "error";
+    loginInfo.failReason = "登录已取消";
+  }
   ctx.body = "success";
 });
 

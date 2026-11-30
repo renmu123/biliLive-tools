@@ -18,19 +18,21 @@
     "uid": 123456789,
     "name": "用户昵称",
     "face": "https://i0.hdslb.com/bfs/face/xxx.jpg",
-    "expires": 1730419200
+    "expires": 1730419200000,
+    "platform": "Web"
   }
 ]
 ```
 
 **响应字段:**
 
-| 字段名  | 类型   | 说明                            |
-| ------- | ------ | ------------------------------- |
-| uid     | number | 用户 UID                        |
-| name    | string | 用户昵称                        |
-| face    | string | 用户头像 URL                    |
-| expires | number | Cookie 过期时间(Unix 时间戳,秒) |
+| 字段名   | 类型   | 说明                                           |
+| -------- | ------ | ---------------------------------------------- |
+| uid      | number | 用户 UID                                       |
+| name     | string | 用户昵称                                       |
+| face     | string | 用户头像 URL                                   |
+| expires  | number | Cookie 过期时间（Unix 毫秒时间戳，0 表示未知） |
+| platform | string | 登录方式：`Web` 或旧版 `TV`                    |
 
 ## 删除用户
 
@@ -78,7 +80,7 @@
 
 ## 更新用户授权
 
-刷新指定用户的授权信息。
+刷新旧版 TV 登录用户的授权信息。Web 登录账号不调用此接口，请重新扫码登录；同 UID 登录成功后会覆盖原授权。
 
 **接口地址:** `POST /user/update_auth`
 

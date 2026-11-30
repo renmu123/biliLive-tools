@@ -2,6 +2,7 @@ import Router from "@koa/router";
 import biliService from "@biliLive-tools/shared/task/bili.js";
 import crypto from "crypto";
 import type { BiliUser } from "@biliLive-tools/types";
+import { isBiliUser } from "@biliLive-tools/shared/biliLogin.js";
 
 const router = new Router({
   prefix: "/user",
@@ -16,6 +17,7 @@ router.get("/list", async (ctx) => {
       name: item.name,
       face: item.avatar,
       expires: item.expires,
+      platform: item.platform,
     };
   });
 });
@@ -96,18 +98,13 @@ router.post("/export_single", async (ctx) => {
 
 router.post("/import", async (ctx) => {
   const { users } = ctx.request.body as { users: BiliUser[] };
-  if (!Array.isArray(users)) {
+  if (!Array.isArray(users) || !users.every(isBiliUser)) {
     ctx.status = 400;
     ctx.body = "参数错误";
     return;
   }
 
   for (const item of users) {
-    if (!item?.mid || !item?.accessToken || !item?.refreshToken || !item?.cookie) {
-      ctx.status = 400;
-      ctx.body = "账号数据不完整";
-      return;
-    }
     await biliService.writeUser(item);
   }
   ctx.status = 200;
@@ -115,7 +112,7 @@ router.post("/import", async (ctx) => {
 
 router.post("/import_single", async (ctx) => {
   const { user } = ctx.request.body as { user: BiliUser };
-  if (!user?.mid || !user?.accessToken || !user?.refreshToken || !user?.cookie) {
+  if (!isBiliUser(user)) {
     ctx.status = 400;
     ctx.body = "账号数据不完整";
     return;

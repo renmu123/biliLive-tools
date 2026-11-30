@@ -11,6 +11,7 @@ export const getUserList = async (): Promise<
     name: string;
     face?: string;
     expires: number;
+    platform?: BiliUser["platform"];
   }[]
 > => {
   const res = await request.get(`/user/list`);

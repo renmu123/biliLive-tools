@@ -3,6 +3,7 @@ import fs from "fs-extra";
 import axios from "axios";
 
 import { Client, TvQrcodeLogin, WebVideoUploader, utils } from "@renmu/bili-api";
+import { WebQrcodeLogin } from "../biliLogin.js";
 import M3U8Downloader from "@renmu/m3u8-downloader";
 import { appConfig } from "../config.js";
 import { container } from "../index.js";
@@ -188,8 +189,9 @@ async function getMyInfo(uid: number) {
 }
 
 function login() {
-  const tv = new TvQrcodeLogin();
-  return tv.login();
+  const web = new WebQrcodeLogin();
+  web.on("error", (error) => log.warn(error.message));
+  return web.login();
 }
 
 async function getArchiveDetail(bvid: string, uid?: number) {
@@ -1189,7 +1191,7 @@ const decodeUser = (data: string) => {
 
   return {
     ...user,
-    expires: expires * 1000,
+    expires: user.platform === "Web" ? user.expires || 0 : expires * 1000,
   };
 };
 
@@ -1233,12 +1235,22 @@ export const addUser = async (data: any) => {
   await updateUserInfo(user.mid);
 };
 
+export const addWebUser = async (user: BiliUser) => {
+  const client = new Client();
+  await client.setAuth(user.cookie, user.mid);
+  const info = await client.user.getMyInfo();
+  await writeUser({ ...user, name: info.profile.name, avatar: info.profile.face });
+};
+
 /**
  * 更新授权
  */
 const updateAuth = async (uid: number) => {
   const user = readUser(uid);
   if (!user) throw new Error("用户不存在");
+  if (user.platform === "Web" || !user.accessToken || !user.refreshToken) {
+    throw new Error("Web 登录账号请重新扫码更新授权");
+  }
   const client = new TvQrcodeLogin();
   let data: any = await client.refresh(user.accessToken, user.refreshToken);
 
@@ -1277,6 +1289,7 @@ export const checkBiliAccountLoop = () => {
     const userList = readUserList();
     // 如果有效期小于10天更新授权
     userList.forEach((user) => {
+      if (user.platform === "Web" || !user.accessToken || !user.refreshToken) return;
       if (!user.expires) return;
       if (user.expires - Date.now() < 10 * 24 * 60 * 60 * 1000) {
         const tasks = taskQueue.list();
@@ -1288,7 +1301,7 @@ export const checkBiliAccountLoop = () => {
           interval = 60 * 60 * 1000; // 1小时后再检查
           return;
         }
-        updateAuth(user.mid);
+        void updateAuth(user.mid).catch(() => log.warn(`B站账号 ${user.mid} 更新授权失败`));
       }
     });
   } catch (e) {
@@ -1436,6 +1449,7 @@ export const biliApi = {
   readUserList,
   migrateBiliUser,
   addUser,
+  addWebUser,
   updateAuth,
   getCookie,
   getBuvidConf,
