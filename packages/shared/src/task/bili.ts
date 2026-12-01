@@ -3,7 +3,7 @@ import fs from "fs-extra";
 import axios from "axios";
 
 import { Client, TvQrcodeLogin, WebVideoUploader, utils } from "@renmu/bili-api";
-import { WebQrcodeLogin } from "../biliLogin.js";
+import { parseBiliCookie, WebQrcodeLogin } from "../biliLogin.js";
 import M3U8Downloader from "@renmu/m3u8-downloader";
 import { appConfig } from "../config.js";
 import { container } from "../index.js";
@@ -1239,6 +1239,35 @@ export const addWebUser = async (user: BiliUser) => {
   await writeUser({ ...user, name: info.profile.name, avatar: info.profile.face });
 };
 
+/** 用手动导入的 Cookie 更新指定账号，验证成功前不修改原授权。 */
+export const importUserCookie = async (uid: number, value: string) => {
+  if (!readUser(uid)) throw new Error("用户不存在");
+  const cookie = parseBiliCookie(value);
+  if (Number(cookie.DedeUserID) !== uid) throw new Error("Cookie 所属账号与当前账号不一致");
+  const client = new Client();
+  await client.setAuth(cookie, uid);
+  let info: Awaited<ReturnType<typeof client.user.getMyInfo>>;
+  try {
+    info = await client.user.getMyInfo();
+  } catch {
+    // 不向日志或前端传递包含 Cookie 的原始请求错误。
+    throw new Error("Cookie 校验失败，请确认 Cookie 有效或稍后重试");
+  }
+  if (Number(info?.profile?.mid) !== uid) {
+    throw new Error("Cookie 实际登录账号与当前账号不一致");
+  }
+  if (!readUser(uid)) throw new Error("用户不存在");
+  await writeUser({
+    mid: uid,
+    name: info.profile.name,
+    avatar: info.profile.face,
+    cookie,
+    expires: 0,
+    rawAuth: "{}",
+    platform: "Web",
+  });
+};
+
 /**
  * 更新授权
  */
@@ -1447,6 +1476,7 @@ export const biliApi = {
   migrateBiliUser,
   addUser,
   addWebUser,
+  importUserCookie,
   updateAuth,
   getCookie,
   getBuvidConf,

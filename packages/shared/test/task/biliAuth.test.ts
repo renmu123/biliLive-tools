@@ -40,7 +40,7 @@ describe("Web / TV 账号授权兼容", () => {
     vi.spyOn(appConfig, "get").mockReturnValue({ accountAutoCheck: true } as any);
     vi.spyOn(taskQueue, "list").mockReturnValue([]);
     vi.spyOn(Object.getPrototypeOf(api.user), "getMyInfo").mockResolvedValue({
-      profile: { name: "测试账号", face: "avatar" },
+      profile: { mid: 123, name: "测试账号", face: "avatar" },
     });
   });
 
@@ -104,5 +104,87 @@ describe("Web / TV 账号授权兼容", () => {
     expect(biliApi.readUserList()).toHaveLength(1);
     expect(biliApi.readUser(123)?.platform).toBe("Web");
     expect(biliApi.readUser(123)?.accessToken).toBeUndefined();
+  });
+
+  it("导入 Cookie 校验成功后更新原账号，清除旧 token 和未知有效期", async () => {
+    await biliApi.writeUser({
+      ...webUser(),
+      platform: "TV",
+      accessToken: "old",
+      refreshToken: "old",
+    });
+    await biliApi.importUserCookie(
+      123,
+      "SESSDATA=new%2Csession; bili_jct=newcsrf; DedeUserID=123; buvid3=device",
+    );
+    expect(biliApi.readUser(123)).toEqual({
+      mid: 123,
+      name: "测试账号",
+      avatar: "avatar",
+      cookie: {
+        SESSDATA: "new%2Csession",
+        bili_jct: "newcsrf",
+        DedeUserID: "123",
+        buvid3: "device",
+      },
+      platform: "Web",
+      expires: 0,
+      rawAuth: "{}",
+    });
+    expect(biliApi.readUserList()).toHaveLength(1);
+  });
+
+  it("拒绝导入到不存在的账号", async () => {
+    await expect(
+      biliApi.importUserCookie(123, "SESSDATA=new; bili_jct=csrf; DedeUserID=123"),
+    ).rejects.toThrow("用户不存在");
+    expect(api.user.getMyInfo).not.toHaveBeenCalled();
+    expect(appConfig.set).not.toHaveBeenCalled();
+  });
+
+  it("Cookie 声明的 UID 不匹配时不发请求、不覆盖原账号", async () => {
+    const original = webUser();
+    await biliApi.writeUser(original);
+    await expect(
+      biliApi.importUserCookie(123, "SESSDATA=new; bili_jct=csrf; DedeUserID=456"),
+    ).rejects.toThrow("所属账号");
+    expect(api.user.getMyInfo).not.toHaveBeenCalled();
+    expect(biliApi.readUser(123)).toEqual(original);
+  });
+
+  it("实际登录 UID 不匹配时拒绝保存，不能只信任 Cookie 中的 UID", async () => {
+    const original = webUser();
+    await biliApi.writeUser(original);
+    vi.mocked(Object.getPrototypeOf(api.user).getMyInfo).mockResolvedValue({
+      profile: { mid: 456 },
+    });
+    await expect(
+      biliApi.importUserCookie(123, "SESSDATA=other; bili_jct=csrf; DedeUserID=123"),
+    ).rejects.toThrow("实际登录账号");
+    expect(biliApi.readUser(123)).toEqual(original);
+  });
+
+  it("Cookie 失效或校验请求失败时保留原授权，不泄露原始请求错误", async () => {
+    const original = webUser();
+    await biliApi.writeUser(original);
+    vi.mocked(Object.getPrototypeOf(api.user).getMyInfo).mockRejectedValue(
+      new Error("sensitive-cookie"),
+    );
+    await expect(
+      biliApi.importUserCookie(123, "SESSDATA=new; bili_jct=csrf; DedeUserID=123"),
+    ).rejects.toThrow("Cookie 校验失败，请确认 Cookie 有效或稍后重试");
+    expect(biliApi.readUser(123)).toEqual(original);
+  });
+
+  it("校验期间被删除的账号不会被重新创建", async () => {
+    await biliApi.writeUser(webUser());
+    vi.mocked(Object.getPrototypeOf(api.user).getMyInfo).mockImplementation(async () => {
+      await biliApi.deleteUser(123);
+      return { profile: { mid: 123, name: "name", face: "avatar" } };
+    });
+    await expect(
+      biliApi.importUserCookie(123, "SESSDATA=new; bili_jct=csrf; DedeUserID=123"),
+    ).rejects.toThrow("用户不存在");
+    expect(biliApi.readUser(123)).toBeUndefined();
   });
 });

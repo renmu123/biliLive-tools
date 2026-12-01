@@ -48,12 +48,18 @@
                 {{ item.platform === "Web" ? "重新扫码登录" : "更新授权" }}
               </div>
               <div class="section" @click="getCookie(item.uid)">复制cookie</div>
+              <div class="section" @click="openCookieImport(item.uid)">导入 Cookie</div>
               <div class="section" @click="exportCurrentAccount(item.uid)">导出</div>
               <div class="section section-danger" @click="logout(item.uid)">退出账号</div>
             </n-popover>
           </div>
         </div>
         <BiliLoginDialog v-model="loginTvDialogVisible" @confirm="loginConfirm"></BiliLoginDialog>
+        <BiliCookieImportDialog
+          v-model="cookieImportVisible"
+          :uid="cookieImportUid"
+          @imported="onCookieImported"
+        />
       </n-tab-pane>
       <n-tab-pane name="douyu" tab="斗鱼">
         <div class="user-info">
@@ -101,6 +107,7 @@ import type { BiliUser } from "@biliLive-tools/types";
 
 import { useUserInfoStore, useAppConfig, useDouyuUserStore } from "@renderer/stores";
 import BiliLoginDialog from "./components/BiliLoginDialog.vue";
+import BiliCookieImportDialog from "./components/BiliCookieImportDialog.vue";
 import DouyuLoginDialog from "./components/DouyuLoginDialog.vue";
 import { useConfirm } from "@renderer/hooks";
 import { EllipsisHorizontalOutline } from "@vicons/ionicons5";
@@ -155,6 +162,20 @@ onUnmounted(() => {
 });
 
 const loginTvDialogVisible = ref(false);
+const cookieImportVisible = ref(false);
+const cookieImportUid = ref(0);
+const openCookieImport = (uid: number) => {
+  cookieImportUid.value = uid;
+  cookieImportVisible.value = true;
+};
+const onCookieImported = async () => {
+  notice.success({ title: "Cookie 导入成功", duration: 1600 });
+  try {
+    await getUsers();
+  } catch {
+    notice.error({ title: "账号列表刷新失败，请重新进入用户页", duration: 3000 });
+  }
+};
 const login = async () => {
   const [status] = await confirm.warning({
     content: [

@@ -8,6 +8,34 @@ const headers = {
   Referer: "https://www.bilibili.com/",
 };
 
+/** 解析浏览器 Cookie 请求头，不解码或截断 Cookie 值。 */
+export function parseBiliCookie(value: string): BiliUser["cookie"] {
+  const text = value.trim().replace(/^cookie:\s*/i, "");
+  if (!text || /[\x00-\x1f\x7f]/.test(text)) {
+    throw new Error("请输入有效的 Cookie 字符串");
+  }
+  const cookie: Record<string, string> = Object.create(null);
+  for (const part of text.split(";")) {
+    if (!part.trim()) continue;
+    const separator = part.indexOf("=");
+    const name = part.slice(0, separator).trim();
+    if (separator < 1 || !/^[!#$%&'*+\-.^_`|~0-9a-zA-Z]+$/.test(name)) {
+      throw new Error("Cookie 格式错误，请使用 name=value; name=value 格式");
+    }
+    const content = part.slice(separator + 1).trim();
+    if (cookie[name] !== undefined && cookie[name] !== content) {
+      throw new Error("Cookie 中存在冲突的同名字段，请重新复制");
+    }
+    cookie[name] = content;
+  }
+  if (!cookie.SESSDATA || !cookie.bili_jct || !cookie.DedeUserID) {
+    throw new Error("Cookie 必须包含 SESSDATA、bili_jct 和 DedeUserID");
+  }
+  const uid = Number(cookie.DedeUserID);
+  if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error("Cookie 中的 DedeUserID 无效");
+  return cookie as BiliUser["cookie"];
+}
+
 /** Web 登录不返回 access_token；Cookie 的值保持原始编码。 */
 export function parseWebLogin(
   data: { url: string; refresh_token?: string },

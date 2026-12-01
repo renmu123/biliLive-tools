@@ -121,4 +121,20 @@ router.post("/import_single", async (ctx) => {
   ctx.status = 200;
 });
 
+router.post("/import_cookie", async (ctx) => {
+  const { uid, cookie } = ctx.request.body as { uid: number; cookie: string };
+  if (!Number.isSafeInteger(uid) || uid <= 0 || typeof cookie !== "string" || !cookie.trim()) {
+    ctx.status = 400;
+    ctx.body = "请提供有效的用户 UID 和 Cookie";
+    return;
+  }
+  try {
+    await biliService.importUserCookie(uid, cookie);
+    ctx.status = 200;
+  } catch (error) {
+    ctx.status = 400;
+    ctx.body = error instanceof Error ? error.message : "导入 Cookie 失败";
+  }
+});
+
 export default router;

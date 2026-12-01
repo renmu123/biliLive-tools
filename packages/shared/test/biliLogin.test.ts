@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
-import { isBiliUser, parseWebLogin, WebQrcodeLogin } from "../src/biliLogin.js";
+import { isBiliUser, parseBiliCookie, parseWebLogin, WebQrcodeLogin } from "../src/biliLogin.js";
 
 vi.mock("axios", () => ({ default: { get: vi.fn() } }));
 
@@ -14,6 +14,32 @@ const cookies = [
   "DedeUserID=123; Path=/",
   "bili_jct=csrf; Path=/",
 ];
+
+describe("手动导入 Cookie", () => {
+  it("解析 Cookie 请求头，保留编码、等号和额外字段", () => {
+    const cookie = parseBiliCookie(
+      " Cookie: SESSDATA=session%2Cvalue==; bili_jct=csrf; DedeUserID=123; buvid3=device; ",
+    );
+    expect(cookie).toEqual({
+      SESSDATA: "session%2Cvalue==",
+      bili_jct: "csrf",
+      DedeUserID: "123",
+      buvid3: "device",
+    });
+  });
+
+  it.each([
+    "",
+    "SESSDATA=session",
+    "SESSDATA=session; bili_jct=csrf; DedeUserID=abc",
+    "SESSDATA=session; bili_jct=csrf; DedeUserID=0",
+    "SESSDATA=session; bili_jct=csrf; DedeUserID=123; malformed",
+    "SESSDATA=session; bili_jct=csrf; DedeUserID=123; SESSDATA=other",
+    "SESSDATA=session\r\nInjected: value; bili_jct=csrf; DedeUserID=123",
+  ])("拒绝无效的 Cookie：%s", (value) => {
+    expect(() => parseBiliCookie(value)).toThrow();
+  });
+});
 
 describe("Web 登录 Cookie", () => {
   it("优先读取 Set-Cookie，保留编码和 Cookie 到期时间，不伪造 access token", () => {
