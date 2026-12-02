@@ -133,7 +133,8 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       api: this.api as APIType,
       uid: this.uid,
     });
-    this.liveInfo = liveInfo;
+    // DouYin 本地类型(roomId:string等)与通用 liveInfo(roomId?:number)存在既有差异，断言兼容，运行时字段全集超集不影响
+    this.liveInfo = liveInfo as any;
     isLiveRadio = liveInfo.isLiveRadio;
     this.emit("stateChange", { state: "idle" });
   } catch (error) {
@@ -144,16 +145,16 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
     throw error;
   }
 
-  if (this.liveInfo.liveId && this.liveInfo.liveId === banLiveId) {
+  if (this.liveInfo!.liveId && this.liveInfo!.liveId === banLiveId) {
     this.tempStopIntervalCheck = true;
   } else {
     this.tempStopIntervalCheck = false;
   }
   if (this.tempStopIntervalCheck) return null;
-  if (!this.liveInfo.living) return null;
+  if (!this.liveInfo!.living) return null;
 
   // 检查标题是否包含关键词
-  if (utils.checkTitleKeywordsBeforeRecord(this.liveInfo.title, this, isManualStart)) return null;
+  if (utils.checkTitleKeywordsBeforeRecord(this.liveInfo!.title, this, isManualStart)) return null;
 
   const qualityRetryLeft = (await this.cache.get("qualityRetryLeft")) ?? this.qualityRetry;
   const strictQuality = utils.shouldUseStrictQuality(
@@ -178,16 +179,16 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       isLiveRadio: isLiveRadio,
       preferAlternativeStream:
         streamRetryHint?.preferAlternativeStream === true &&
-        streamRetryHint.liveId === this.liveInfo.liveId,
+        streamRetryHint.liveId === this.liveInfo!.liveId,
     });
-    this.liveInfo.owner = res.owner;
-    this.liveInfo.title = res.title;
-    this.liveInfo.cover = res.cover;
-    this.liveInfo.liveId = res.liveId;
-    this.liveInfo.avatar = res.avatar;
+    this.liveInfo!.owner = res.owner;
+    this.liveInfo!.title = res.title;
+    this.liveInfo!.cover = res.cover;
+    this.liveInfo!.liveId = res.liveId;
+    this.liveInfo!.avatar = res.avatar;
 
     // 再检查一次，上一个接口可能不存在标题参数
-    if (utils.checkTitleKeywordsBeforeRecord(this.liveInfo.title, this, isManualStart)) return null;
+    if (utils.checkTitleKeywordsBeforeRecord(this.liveInfo!.title, this, isManualStart)) return null;
   } catch (err) {
     if (qualityRetryLeft > 0) await this.cache.set("qualityRetryLeft", qualityRetryLeft - 1);
 
@@ -197,7 +198,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
     });
     throw err;
   }
-  const { owner, title, liveStartTime, recordStartTime } = this.liveInfo;
+  const { owner, title, liveStartTime, recordStartTime } = this.liveInfo!;
 
   this.emit("stateChange", { state: "recording" });
   const { currentStream: stream, sources: availableSources, streams: availableStreams } = res;
@@ -258,10 +259,10 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
     this.emit("videoFileCreated", { filename, cover, rawFilename });
 
     if (title && this?.liveInfo) {
-      this.liveInfo.title = title;
+      this.liveInfo!.title = title;
     }
     if (cover && this?.liveInfo) {
-      this.liveInfo.cover = cover;
+      this.liveInfo!.cover = cover;
     }
     const extraDataController = downloader.getExtraDataController();
     extraDataController?.setMeta({

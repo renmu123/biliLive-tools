@@ -54,7 +54,7 @@ export class BilibiliParser extends PlatformParser<number> {
       try {
         if (roomInit.uid) {
           const master = await getMasterInfo(this.httpClient, roomInit.uid);
-          avatar = master?.face ?? "";
+          avatar = master?.info?.face ?? "";
         }
       } catch {
         // 头像获取失败按空处理
