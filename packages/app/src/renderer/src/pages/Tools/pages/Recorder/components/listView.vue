@@ -90,9 +90,7 @@
         >
           {{
             item.state === "charge-skipped"
-              ? ["paid", "guard"].includes(item.liveInfo?.liveType ?? "")
-                ? "付费直播 / 无法录制"
-                : "无法录制"
+              ? item.liveInfo?.liveTypeDesc || "无法录制"
               : stateMap[item.state]
           }}
         </td>

@@ -16,7 +16,7 @@ import type {
 /**
  * 录制器类型
  */
-export type DownloaderType = "ffmpeg" | "mesio" | "bililive";
+export type DownloaderType = "ffmpeg" | "mesio" | "bililive" | "charge";
 
 export type FormatName = "flv" | "ts" | "fmp4";
 

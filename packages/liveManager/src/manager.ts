@@ -565,6 +565,9 @@ export function createRecorderManager<
         this.emit("RecoderChargeLive", { recorder: recorder });
       });
       recorder.on("stateChange", ({ state, msg }) => {
+        // 同状态重复上报直接忽略：检查周期内反复翻转(如 check-error→idle→check-error)
+        // 会造成 UI 状态抖动与无意义的 Updated 事件广播
+        if (recorder.state === state) return;
         recorder.state = state;
         if (state !== "idle") {
           recorder.appendTimeline?.({

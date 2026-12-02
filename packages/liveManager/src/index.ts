@@ -71,6 +71,9 @@ let ffmpegPath: string = "ffmpeg";
 export function setFFMPEGPath(newPath: string) {
   ffmpegPath = newPath;
 }
+export function getFFMPEGPath(): string {
+  return ffmpegPath;
+}
 
 export const createFFMPEGBuilder = (...args: Parameters<typeof ffmpeg>) => {
   ffmpeg.setFfmpegPath(ffmpegPath);

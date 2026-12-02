@@ -42,6 +42,8 @@ vi.mock("@bililive-tools/huya-recorder", () => ({ provider: { id: "huya" } }));
 vi.mock("@bililive-tools/bilibili-recorder", () => ({ provider: { id: "bilibili" } }));
 vi.mock("@bililive-tools/douyin-recorder", () => ({ provider: { id: "douyin" } }));
 vi.mock("@bililive-tools/xhs-recorder", () => ({ provider: { id: "xhs" } }));
+// tiktok 未 mock 时会经其 node_modules 加载真实 manager 链路(axios 等)，与其他 recorder 一致 mock 掉
+vi.mock("@bililive-tools/tiktok-recorder", () => ({ provider: { id: "tiktok" } }));
 vi.mock("@bililive-tools/manager", () => ({
   createRecorderManager: vi.fn(() => fakeManager),
   setFFMPEGPath: vi.fn(),
