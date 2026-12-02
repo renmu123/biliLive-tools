@@ -93,20 +93,12 @@
               @click="emit('showDetail', item)"
               >{{ stateMap[item.state] }}</span
             >
+            <!-- 细分原因(付费DRM/封禁含解封时间/密码房/隐藏/权限受限)直读后端 liveTypeDesc，统一在后端维护 -->
             <span
               class="tag state charge-skipped"
-              v-if="
-                item.state === 'charge-skipped' &&
-                ['paid', 'guard'].includes(item.liveInfo?.liveType ?? '')
-              "
-              @click="emit('showDetail', item)"
-              >付费直播</span
-            >
-            <span
-              class="tag record-blocked"
               v-if="item.state === 'charge-skipped'"
               @click="emit('showDetail', item)"
-              >无法录制</span
+              >{{ item.liveInfo?.liveTypeDesc || "无法录制" }}</span
             >
           </div>
         </div>

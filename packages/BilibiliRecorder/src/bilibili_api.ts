@@ -38,11 +38,19 @@ export async function getRoomInit(roomIdOrShortId: number) {
       uid: number;
       live_status: LiveStatus;
       live_time: number;
+      // 是否隐藏
+      is_hidden: boolean;
+      // 是否锁定(直播间被封禁)
+      is_locked: boolean;
+      // 锁定/封禁结束时间戳(秒级)，未锁定为 0
+      lock_till: number;
       // 是否加密
       encrypted: boolean;
-      // 普通直播间 / 付费直播间(充电直播)
+      // 加密房是否已通过密码验证(B站 完整放行口径 encrypted && !pwd_verified)；部分响应可能缺省
+      pwd_verified?: boolean;
+      // 是否付费/充电直播间(0 普通，1 付费)。B站 web 前端不以此判类型，保留仅为完整响应
       is_sp: 0 | 1;
-      // 直播间特殊类型，0 普通；1 充电直播(付费/DRM 加密)；其余为活动等特殊类型
+      // 直播间特殊类型：0 普通；1 付费/充电(DRM)。B站 前端不以此判类型，保留仅为完整响应
       special_type: number;
     }>
   >(`https://api.live.bilibili.com/room/v1/Room/room_init?id=${roomIdOrShortId}`);
@@ -100,6 +108,24 @@ export async function getAnchorInRoom(roomId: number) {
     "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room",
     { params: { roomid: roomId } },
   );
+
+  assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
+
+  return res.data.data;
+}
+
+export async function getInfoByUser(roomId: number) {
+  const res = await requester.get<
+    BilibiliResp<{
+      // 帐号被主播拉黑(小黑屋)：web 端据此拒绝播放，room_init/getRoomPlayInfo 均不携带该状态
+      forbid_live?: {
+        is_forbid?: boolean;
+        forbid_text?: string;
+      };
+    }>
+  >("https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByUser", {
+    params: { room_id: roomId },
+  });
 
   assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
 
@@ -216,8 +242,21 @@ export async function getRoomPlayInfo(
       short_id: number;
       live_status: LiveStatus;
       live_time: number;
-      // 特殊直播间标志数组(B站播放器据此判定 DRM 等)，203=DRM 加密直播
+      // 是否隐藏
+      is_hidden: boolean;
+      // 是否锁定(直播间被封禁)
+      is_locked: boolean;
+      // 锁定/封禁结束时间戳(秒级)，未锁定为 0
+      lock_till: number;
+      // 是否加密
+      encrypted: boolean;
+      // 加密房是否通过密码验证
+      pwd_verified: boolean;
+      // 直播间特殊标志数组：已确认 203=商业 DRM(付费/充电)、19=回放；其余取值 B站 未公开。
+      // 通用 DRM 判定还须检查各 codec 的 drm 标记(见 CodecInfo.drm)
       all_special_types?: number[];
+      // 官方直播标记(0=非官方)；>0 的语义未证实，暂不参与类型判定
+      official_type?: number;
       playurl_info: {
         conf_json: string;
         playurl: {
@@ -279,6 +318,8 @@ export interface CodecInfo {
   base_url: string;
   current_qn: number;
   url_info: Omit<SourceProfile, "name">[];
+  // 该 codec 是否为 DRM 加密(Widevine/FairPlay/com.bilidrm)，此类直播间无法录制
+  drm?: boolean;
 }
 
 export interface StreamProfile {

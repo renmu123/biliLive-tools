@@ -232,6 +232,8 @@ export interface Recorder<E extends AnyObject = UnknownObject>
     liveTypeDesc?: string;
     // 能否录制(在播 && 普通直播 && 可拿到非加密流)
     canRecord?: boolean;
+    // 封禁截止时间戳(秒级，仅 B站 is_locked 房间有值，0=未指明)
+    lockTill?: number;
   };
   tempStopIntervalCheck?: boolean;
   timeline?: RecorderTimelineItem[];

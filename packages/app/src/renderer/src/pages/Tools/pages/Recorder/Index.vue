@@ -272,6 +272,10 @@ const statusOptions = ref([
     label: "标题被屏蔽",
     value: "title-blocked",
   },
+  {
+    label: "无法录制",
+    value: "charge-skipped",
+  },
 ]);
 const recordOptions = ref([
   {

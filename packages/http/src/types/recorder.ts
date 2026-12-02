@@ -51,7 +51,7 @@ export type GetLiveInfoResp = LiveInfo[];
 
 export type GetRecordersArgs = {
   platform?: string;
-  status?: "recording" | "idle" | "check-error" | "title-blocked";
+  status?: "recording" | "idle" | "check-error" | "title-blocked" | "charge-skipped";
   name?: string;
   autoCheck?: string;
   page?: number;

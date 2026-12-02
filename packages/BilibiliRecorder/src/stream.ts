@@ -10,6 +10,7 @@ import {
   StreamProfile,
   getRoomBaseInfo,
   getAnchorInRoom,
+  getInfoByUser,
 } from "./bilibili_api.js";
 import { assert } from "./utils.js";
 
@@ -73,19 +74,112 @@ export async function getLiveStatus(channelId: string): Promise<{
 
 /**
  * 直播类型(B站专属)：
- * - normal:   普通直播，可正常录制
- * - paid:     付费/充电直播，流为 DRM(SAMPLE-AES + Widevine/FairPlay/com.bilidrm)加密，无法录制
- * - guard:    大航海/权限专属直播(舰长/提督/总督等)，无观看权限时拿不到流
- * - password: 密码加密直播间，未验证密码拿不到流
+ * - normal:    普通直播，可正常录制
+ * - paid:      付费/充电直播，流为 DRM(SAMPLE-AES + Widevine/FairPlay/com.bilidrm)加密，无法录制
+ * - guard:     大航海/权限专属直播(舰长/提督/总督等)，无观看权限时拿不到流
+ * - password:  密码加密直播间，未验证密码拿不到流
+ * - forbidden: 帐号被主播拉黑(小黑屋)且无流可取；流仍可取时按 normal 正常录制
+ *              (信号仅 getInfoByUser 携带)
  */
-export type BiliLiveType = "normal" | "paid" | "guard" | "password";
+export type BiliLiveType =
+  | "normal"
+  | "paid"
+  | "guard"
+  | "password"
+  | "banned"
+  | "hidden"
+  | "forbidden";
 
 const LIVE_TYPE_DESC: Record<BiliLiveType, string> = {
   normal: "普通直播",
-  paid: "付费直播(DRM 加密)",
-  guard: "大航海/权限专属直播",
+  paid: "付费/充电直播(DRM 加密)",
+  guard: "大航海/舰长专属直播，无观看权限",
   password: "密码加密直播",
+  banned: "直播间已被封禁",
+  hidden: "直播间已隐藏",
+  forbidden: "已被主播拉黑，无观看权限",
 };
+
+/**
+ * 按 B站 播放器 isDRMRoom 口径判定流是否 DRM 加密：任一 codec 带 drm=true 即是。
+ */
+function isDRMStream(streams?: ProtocolInfo[]): boolean {
+  if (!streams) return false;
+  for (const s of streams) {
+    for (const f of s.format ?? []) {
+      for (const c of f.codec ?? []) {
+        if (c.drm === true) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * 房间可录性判定所需的原始事实(各接口返回字段的归一化收集)。
+ */
+export interface RoomFacts {
+  living: boolean;
+  isLocked: boolean;
+  isHidden: boolean;
+  encrypted: boolean;
+  /** 密码验证状态；缺省按未验证处理(保守方向：宁可误跳过也不误录) */
+  pwdVerified: boolean;
+  allSpecialTypes: number[];
+  /** 流是否含 DRM 加密 codec(见 isDRMStream) */
+  streamDRM: boolean;
+  hasStream: boolean;
+  /** 取流接口异常(网络/瞬时错误) */
+  playInfoError?: boolean;
+}
+
+/**
+ * 房间可录性判定(纯函数，对齐 B站 web 前端口径)。
+ * 不变式：canRecord=true ⇔ liveType==="normal" 且 living。
+ * 优先级：!living > 封禁 > 隐藏 > 密码门(encrypted && !pwd_verified) >
+ *   取流异常放行 > DRM付费(203 或 codec.drm) > 无流权限受限 > 普通可录。
+ * 已验证密码的加密房(pwd_verified)放行，继续按流判定。
+ */
+export function classifyRoom(f: RoomFacts): { liveType: BiliLiveType; canRecord: boolean } {
+  if (!f.living) return { liveType: "normal", canRecord: false };
+  if (f.isLocked) return { liveType: "banned", canRecord: false };
+  if (f.isHidden) return { liveType: "hidden", canRecord: false };
+  if (f.encrypted && !f.pwdVerified) {
+    return { liveType: "password", canRecord: false };
+  }
+  if (f.playInfoError) {
+    // 取流异常：不臆断为权限受限，按普通直播放行，交由 getStream 重试兜底
+    return { liveType: "normal", canRecord: true };
+  }
+  if (f.allSpecialTypes.includes(203) || f.streamDRM) {
+    return { liveType: "paid", canRecord: false };
+  }
+  if (!f.hasStream) {
+    // 无流且非 DRM/锁定/加密：疑似权限受限(大航海/舰长专属等)。
+    // 上层(index.ts)对 guard 有观察期，避免开播初期流未就绪被误跳
+    return { liveType: "guard", canRecord: false };
+  }
+  return { liveType: "normal", canRecord: true };
+}
+
+/**
+ * 帐号是否被该直播间拉黑(小黑屋)。信号仅 getInfoByUser 携带(room_init/getRoomPlayInfo 均无)，
+ * web 端据此拒绝播放。查询失败按未拉黑处理，不影响后续取流探测。
+ */
+async function isRoomForbidden(roomId: number): Promise<boolean> {
+  try {
+    const infoByUser = await getInfoByUser(roomId);
+    return infoByUser.forbid_live?.is_forbid === true;
+  } catch {
+    return false;
+  }
+}
+
+function formatDateTime(ts: number): string {
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 
 export async function getInfo(
   channelId: string,
@@ -109,6 +203,8 @@ export async function getInfo(
   canRecord: boolean;
   // 是否为付费/充电直播(DRM)。保留向后兼容，等价于 liveType==="paid"
   isCharge: boolean;
+  // 封禁截止时间戳(秒级，仅 liveType==="banned" 时有意义，0=未指明)
+  lockTill: number;
 }> {
   const roomInit = await getRoomInit(Number(channelId));
   // 判断 1：是否在直播。仅看 live_status，不混入加密/付费等房间特殊状态。
@@ -153,44 +249,63 @@ export async function getInfo(
   }
 
   // 判断 2 + 3：直播类型与能否录制。仅在播时才探测流(不在播无需多余请求)。
-  // 判定优先级(自上而下，命中即止)：
-  //   1. 密码房   → 未验证密码拿不到流，优先判定，不再请求取流接口
-  //   2. 付费标记 → room_init 的 is_sp/special_type 在付费直播进行时翻 1，无需取流即可确认
-  //   3. 取流探测 → 上面都未命中时才请求 getRoomPlayInfo，区分 DRM付费 / 权限受限 / 普通可录
+  // 判定细节与优先级见 classifyRoom；类型口径对齐 B站 web 前端(不使用 is_sp/special_type)。
   let liveType: BiliLiveType = "normal";
   let canRecord = false;
+  // 封禁截止(秒级)：room_init 优先，取流成功时回读取流接口的
+  let lockTill = roomInit.lock_till || 0;
   if (living) {
-    const paidByRoomInit = roomInit.is_sp === 1 || roomInit.special_type === 1;
-    if (roomInit.encrypted) {
-      liveType = "password";
-    } else if (paidByRoomInit) {
-      liveType = "paid";
+    // 封禁/隐藏无需取流即可判定
+    if (roomInit.is_locked) {
+      liveType = "banned";
+    } else if (roomInit.is_hidden) {
+      liveType = "hidden";
     } else {
+      // 小黑屋(帐号被主播拉黑)：仅作为标签，不拦截录制——实测拉黑帐号仍可取流。
+      // 流可取时按普通直播录制；仅当确实无流时才用 forbidden 替代 guard，给出准确原因
+      const forbidden = await isRoomForbidden(Number(channelId));
+      // 取流探测：加密房也取流，读取 pwd_verified 完整口径(已验证密码的会话放行按流判定)
       try {
-        const playInfo = await getRoomPlayInfo(Number(channelId), { cookie: opts.cookie });
-        // all_special_types 含 203 = B站播放器自身判定的 DRM 加密直播
-        const allSpecialTypes = playInfo.all_special_types ?? [];
-        const isDRM = Array.isArray(allSpecialTypes) && allSpecialTypes.includes(203);
-        const hasStream = (playInfo.playurl_info?.playurl?.stream?.length ?? 0) > 0;
-        if (isDRM) {
-          liveType = "paid";
-        } else if (!hasStream) {
-          // 取流接口正常返回、却拿不到任何流 → 权限受限(舰长/大航海等专属直播)
-          liveType = "guard";
-        } else {
-          liveType = "normal";
-          canRecord = true;
-        }
+        const playInfo = await getRoomPlayInfo(Number(channelId), {
+          cookie: opts.cookie,
+        });
+        ({ liveType, canRecord } = classifyRoom({
+          living,
+          isLocked: roomInit.is_locked || !!playInfo.is_locked,
+          isHidden: !!roomInit.is_hidden,
+          encrypted: !!roomInit.encrypted,
+          pwdVerified: playInfo.pwd_verified === true || roomInit.pwd_verified === true,
+          allSpecialTypes: playInfo.all_special_types ?? [],
+          streamDRM: isDRMStream(playInfo.playurl_info?.playurl?.stream),
+          hasStream: (playInfo.playurl_info?.playurl?.stream?.length ?? 0) > 0,
+        }));
+        lockTill = roomInit.lock_till || playInfo.lock_till || 0;
       } catch {
-        // 取流接口异常(网络/瞬时错误)：不臆断为权限受限，按普通直播放行，
-        // 交由后续 getStream 重试并产生 check-error，避免误跳过导致漏录。
-        liveType = "normal";
-        canRecord = true;
+        ({ liveType, canRecord } = classifyRoom({
+          living,
+          isLocked: false,
+          isHidden: false,
+          encrypted: !!roomInit.encrypted,
+          // 取流失败无法确认验证状态 → 保守按未验证
+          pwdVerified: false,
+          allSpecialTypes: [],
+          streamDRM: false,
+          hasStream: false,
+          playInfoError: true,
+        }));
+      }
+      if (forbidden && liveType === "guard") {
+        liveType = "forbidden";
       }
     }
   }
 
-  const liveTypeDesc = LIVE_TYPE_DESC[liveType];
+  // 封禁文案带解封时间；lock_till 为异常大值(哨兵/永久封禁)时不带时间，回退通用文案
+  let liveTypeDesc = LIVE_TYPE_DESC[liveType];
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (liveType === "banned" && lockTill > nowSec && lockTill <= nowSec + 10 * 365 * 24 * 3600) {
+    liveTypeDesc = `封禁中，预计 ${formatDateTime(lockTill * 1000)} 解除`;
+  }
 
   return {
     uid: roomInit.uid,
@@ -199,6 +314,7 @@ export async function getInfo(
     liveTypeDesc,
     canRecord,
     isCharge: liveType === "paid",
+    lockTill,
     owner,
     title,
     avatar,
@@ -222,7 +338,11 @@ async function getLiveInfo(
   },
 ) {
   const res = await getRoomPlayInfo(roomIdOrShortId, opts);
-  assert(res.playurl_info, "没有找到流");
+  assert(res.playurl_info?.playurl, "没有找到流");
+  // 区分「房间未返回任何流」与「参数组合命不中」两种失败：
+  // 前者通常是权限受限/付费/流尚未就绪，应等待重试而不是引导改参数
+  const streamAll = res.playurl_info.playurl.stream ?? [];
+  assert(streamAll.length > 0, "直播间暂无可用视频流，稍后自动重试");
 
   // https://github.com/FFmpeg/FFmpeg/commit/b76053d8bf322b197a9d07bd27bbdad14fd5bc15
   let conditons: {
@@ -373,7 +493,7 @@ async function getLiveInfo(
   // );
   assert(
     streamInfo,
-    `未找到可用的流，请尝试更换参数，可用画质: ${res.playurl_info.playurl.g_qn_desc.map((item) => `${item.desc}(${item.qn})`).join(", ")}，可用协议: ${res.playurl_info.playurl.stream.map((item) => item.protocol_name).join(", ")}，选择画质：${opts.qn}，选择协议：${opts.formatName}，选择编码：${opts.codecName}`,
+    `未找到可用的流，请尝试更换画质/协议/编码参数，可用画质: ${res.playurl_info.playurl.g_qn_desc.map((item) => `${item.desc}(${item.qn})`).join(", ")}，可用协议: ${res.playurl_info.playurl.stream.map((item) => item.protocol_name).join(", ")}，选择画质：${opts.qn}，选择协议：${opts.formatName}，选择编码：${opts.codecName}；若使用 HEVC/AV1 编码请确认本机支持解码`,
   );
 
   const streams: StreamProfile[] = streamInfo.accept_qn.map((qn) => {

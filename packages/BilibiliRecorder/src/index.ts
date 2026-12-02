@@ -104,6 +104,10 @@ const ffmpegInputOptions: string[] = [
   "Referer:https://live.bilibili.com/",
 ];
 
+// 权限受限(guard)判定观察期：开播后该时段内取流为空视为"流尚未就绪"，
+// 不定性为权限受限(大航海等)，避免误跳导致漏录
+const GUARD_PENDING_MS = 5 * 60 * 1000;
+
 const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async function ({
   getSavePath,
   isManualStart,
@@ -122,7 +126,11 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       liveStartTime: new Date(),
       recordStartTime: new Date(),
     };
-    this.emit("stateChange", { state: "idle" });
+    // 仅从 check-error 恢复时回落 idle；charge-skipped 等持续状态不应每周期
+    // 被重置为 idle 再改回(会造成状态抖动与 UI 标签闪烁)，其余状态保持原样即可
+    if (this.state === "check-error") {
+      this.emit("stateChange", { state: "idle" });
+    }
   } catch (error) {
     this.emit("stateChange", {
       state: "check-error",
@@ -145,6 +153,30 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
   const liveInfo = await getInfo(this.channelId, { cookie: this.auth });
   const { owner, title, roomId, liveStartTime, recordStartTime } = liveInfo;
   this.liveInfo = liveInfo;
+
+  // 权限受限(guard/forbidden)观察期：取流返回空 ≠ 真无权限——直播刚开始时流可能尚未就绪，
+  // 立即定性跳过会造成漏录。观察期内(自开播起 GUARD_PENDING_MS)不做任何状态上报、
+  // 留待下一检查周期重查；超过观察期仍无流才判定权限专属/被拉黑，走下方通用跳过+通知。
+  // (观察期内不发状态变更：check-error/idle 来回翻转会造成 UI 抖动与时间线噪音)
+  // 手动点录制不走观察期：立即出真实结果，避免点击后无任何反馈
+  if (
+    !liveInfo.canRecord &&
+    !isManualStart &&
+    ["guard", "forbidden"].includes(liveInfo.liveType) &&
+    (this as any).recordCharge !== true
+  ) {
+    const liveId = liveInfo.liveId;
+    if ((await this.cache.get("guardLiveId")) !== liveId) {
+      // 新场次：重置观察起点
+      await this.cache.set("guardLiveId", liveId);
+      await this.cache.set("guardFirstNoStreamAt", Date.now());
+    }
+    const firstNoStreamAt = await this.cache.get<number>("guardFirstNoStreamAt");
+    const pendingStart = Math.max(liveInfo.liveStartTime.getTime(), firstNoStreamAt ?? 0);
+    if (Date.now() - pendingStart < GUARD_PENDING_MS) {
+      return null;
+    }
+  }
 
   // 特殊直播间无法录制(付费/DRM 加密、大航海权限专属、密码房等)：识别后跳过并告知用户。
   // - 付费直播流为 DRM(SAMPLE-AES + Widevine/FairPlay/com.bilidrm)加密，ffmpeg 无法解密；
