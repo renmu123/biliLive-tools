@@ -8,6 +8,7 @@ import {
   assertStreamUrlSafe,
   buildCdnStreamUrl,
   classifyRoom,
+  resetAvatarCache,
 } from "../src/stream";
 import type { RoomFacts } from "../src/stream";
 import {
@@ -51,6 +52,8 @@ describe("stream.ts", () => {
     vi.mocked(getInfoByUser).mockResolvedValue({ forbid_live: { is_forbid: false } } as any);
     // getRoomBaseInfoList 的批量退避状态是模块级的，防止用例间泄漏
     resetBatchBackoffState();
+    // 头像缓存同为模块级，防止用例间泄漏
+    resetAvatarCache();
     // clearAllMocks 不清除 mockResolvedValue 实现，显式恢复默认值防止用例间泄漏
     vi.mocked(getPayPlayInfo).mockResolvedValue(null);
     vi.mocked(getWbiKeys).mockResolvedValue({ imgKey: "a".repeat(32), subKey: "b".repeat(32) });
@@ -266,6 +269,10 @@ describe("stream.ts", () => {
         all_special_types: [],
         playurl_info: { playurl: { stream: [{}] } },
       } as any);
+      // getRoomBaseInfo 无 face 字段，头像由 getAnchorInRoom(info.face) 补全
+      vi.mocked(getAnchorInRoom).mockResolvedValue({
+        info: { uname: "test_user", face: "avatar_url" },
+      });
 
       const info = await getInfo("67890");
       expect(getRoomInit).toHaveBeenCalledWith(67890);
@@ -279,8 +286,8 @@ describe("stream.ts", () => {
         living: true,
         owner: "test_user",
         title: "test_title",
-        // getRoomBaseInfo 无 face 字段，avatar 置空
-        avatar: "",
+        // getRoomBaseInfo 无 face 字段，avatar 从 getAnchorInRoom 补全
+        avatar: "avatar_url",
         cover: "cover_url",
         area: "网游",
         roomId: 67890,
@@ -290,7 +297,44 @@ describe("stream.ts", () => {
       expect(info.isCharge).toBe(false);
       expect(info.liveType).toBe("normal");
       expect(info.canRecord).toBe(true);
-      expect(getAnchorInRoom).not.toHaveBeenCalled();
+      expect(getAnchorInRoom).toHaveBeenCalledTimes(1);
+    });
+
+    it("头像已缓存时不再重复请求 getAnchorInRoom", async () => {
+      vi.mocked(getRoomInit).mockResolvedValue({
+        room_id: 67890,
+        short_id: 0,
+        uid: 12345,
+        live_status: 1,
+        live_time: 1704067200,
+        encrypted: false,
+        is_sp: 0,
+        special_type: 0,
+      });
+      vi.mocked(getRoomBaseInfoRaw).mockResolvedValue({
+        67890: {
+          uname: "test_user",
+          title: "test_title",
+          live_time: "2024-01-01 08:00:00",
+          live_status: 1 as LiveStatus,
+          cover: "cover_url",
+          parent_area_name: "网游",
+          is_encrypted: false,
+        },
+      } as any);
+      vi.mocked(getAnchorInRoom).mockResolvedValue({
+        info: { uname: "test_user", face: "avatar_url" },
+      });
+      vi.mocked(getRoomPlayInfo).mockResolvedValue({
+        all_special_types: [],
+        playurl_info: { playurl: { stream: [{}] } },
+      } as any);
+
+      await getInfo("67890");
+      expect(getAnchorInRoom).toHaveBeenCalledTimes(1);
+      // 第二次轮询：头像走缓存，不再请求
+      await getInfo("67890");
+      expect(getAnchorInRoom).toHaveBeenCalledTimes(1);
     });
 
     it("主播名为空时从房间主播接口补全，保留原有标题", async () => {
@@ -314,7 +358,9 @@ describe("stream.ts", () => {
           is_encrypted: false,
         },
       } as any);
-      vi.mocked(getAnchorInRoom).mockResolvedValue({ info: { uname: "补全的主播名" } });
+      vi.mocked(getAnchorInRoom).mockResolvedValue({
+        info: { uname: "补全的主播名", face: "补全的头像" },
+      });
       vi.mocked(getRoomPlayInfo).mockResolvedValue({
         all_special_types: [],
         playurl_info: { playurl: { stream: [{}] } },
@@ -324,6 +370,7 @@ describe("stream.ts", () => {
 
       expect(getAnchorInRoom).toHaveBeenCalledWith(67890);
       expect(info.owner).toBe("补全的主播名");
+      expect(info.avatar).toBe("补全的头像");
       expect(info.title).toBe("已有标题");
       expect(info.canRecord).toBe(true);
     });

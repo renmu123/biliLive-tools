@@ -106,7 +106,7 @@ export async function getMasterInfo(userId: number) {
 }
 
 export async function getAnchorInRoom(roomId: number) {
-  const res = await requester.get<BilibiliResp<{ info: { uname: string } }>>(
+  const res = await requester.get<BilibiliResp<{ info: { uname: string; face?: string } }>>(
     "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room",
     { params: { roomid: roomId } },
   );

@@ -215,6 +215,15 @@ function formatDateTime(ts: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+// 头像进程内缓存：getRoomBaseInfo 无 face 字段，头像由 getAnchorInRoom 补全，
+// 头像变更频率极低，按房间缓存避免轮询热路径每周期多一次请求
+const avatarCache = new Map<number, string>();
+
+/** 测试用：清空头像缓存 */
+export function resetAvatarCache() {
+  avatarCache.clear();
+}
+
 export async function getInfo(
   channelId: string,
   opts: { cookie?: string } = {},
@@ -252,7 +261,7 @@ export async function getInfo(
   // 字段差异由防腐层适配；批量失败退避后降级 room_init 单查，保证不中断。
   let owner = "";
   let title = "";
-  // getRoomBaseInfo 无 face(头像)字段，avatar 置空(与 StreamGet 兜底分支口径一致)
+  // getRoomBaseInfo 无 face(头像)字段：avatar 由 getAnchorInRoom 补全(info.face)
   let avatar = "";
   let cover = "";
   let area = "";
@@ -262,19 +271,24 @@ export async function getInfo(
   if (status) {
     owner = status.uname;
     title = status.title;
-    avatar = status.face ?? "";
     cover = status.cover_from_user;
     area = status.area_v2_parent_name;
     liveStartTime = new Date(status.live_time * 1000);
   }
 
-  // 我也不知道为啥上面的两个接口可能获取不到主播名，那就尝试换一个接口再取一次
-  if (!owner) {
+  // 头像进程内缓存：头像变更频率极低，按房间缓存，避免轮询热路径每周期多一次请求
+  const cachedAvatar = avatarCache.get(roomInit.room_id);
+  if (cachedAvatar) {
+    avatar = cachedAvatar;
+  } else if (!owner || !avatar) {
+    // 主播名缺失或头像未缓存时，走房间主播接口一次补全(info 同时含 uname/face)
     try {
       const anchor = await getAnchorInRoom(roomInit.room_id);
       owner = anchor?.info?.uname || owner;
+      avatar = anchor?.info?.face || "";
+      if (avatar) avatarCache.set(roomInit.room_id, avatar);
     } catch (error) {
-      console.warn("获取B站主播名称失败", error);
+      console.warn("获取B站主播信息失败", error);
     }
   }
 

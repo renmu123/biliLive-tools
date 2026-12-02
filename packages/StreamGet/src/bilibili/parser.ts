@@ -6,7 +6,7 @@ import { PlatformParser } from "../types.js";
 import type { RequestOptions, LiveInfo, SourceInfo, StreamInfo } from "../types.js";
 import { ParseError } from "../errors.js";
 import { HttpClient } from "../http.js";
-import { getRoomInit, getRoomPlayInfo } from "./api.js";
+import { getRoomInit, getRoomPlayInfo, getMasterInfo } from "./api.js";
 import { getRoomBaseInfoList } from "./room-status.js";
 
 export class BilibiliParser extends PlatformParser<number> {
@@ -47,14 +47,26 @@ export class BilibiliParser extends PlatformParser<number> {
       const status = statusList[roomIdNum];
 
       const liveStartTime = new Date((status?.live_time ?? 0) * 1000);
+
+      // getRoomBaseInfo 无 face(头像)字段：解析路径(非轮询热路径)用 getMasterInfo 按 uid 补齐，
+      // 失败不阻塞解析
+      let avatar = "";
+      try {
+        if (roomInit.uid) {
+          const master = await getMasterInfo(this.httpClient, roomInit.uid);
+          avatar = master?.face ?? "";
+        }
+      } catch {
+        // 头像获取失败按空处理
+      }
+
       return {
         platform: this.platform,
         roomId,
         living: roomInit.live_status === 1 && !roomInit.encrypted,
         title: status?.title ?? "",
         owner: status?.uname ?? "",
-        // getRoomBaseInfo 无 face(头像)字段，avatar 置空
-        avatar: status?.face ?? "",
+        avatar,
         cover: status?.cover_from_user ?? "",
         liveStartTime,
         area: "",
