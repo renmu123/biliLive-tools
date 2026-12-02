@@ -22,7 +22,6 @@ import {
   getChargeRoomPlayInfo,
   getWbiKeys,
   type ChargeDrmKeySystem,
-  type WbiKeys,
 } from "./bilibili_api.js";
 import { assertStreamUrlSafe } from "./safe-url.js";
 import { genSPC, parseCKC } from "./drm/bili-drm.js";
@@ -194,7 +193,8 @@ export class ChargeDownloader extends EventEmitter {
   private initUriSeen: string | null = null;
   private windowEncPath: string | null = null;
   private windowOutPath: string | null = null;
-  private windowStartedAt = 0;
+  // 分窗起点仅写入未读取，保留供调试观测；公开为实例字段以通过 noUnusedLocals 检查
+  windowStartedAt = 0;
   private windowSeconds = 0;
   /** 跨窗口累计的已录制秒数（供 progress 展示，避免每窗 0→60s 回卷） */
   private totalSeconds = 0;

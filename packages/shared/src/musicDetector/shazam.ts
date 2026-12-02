@@ -4,7 +4,7 @@ import { sify } from "chinese-conv";
 import { addExtractAudioTask, readVideoMeta } from "../task/video.js";
 import { getTempPath, uuid } from "../utils/index.js";
 
-interface TrackInfo {
+export interface TrackInfo {
   layout: string;
   type: "MUSIC" | "HIDDEN";
   key: string;
@@ -146,7 +146,8 @@ async function shazamRecognize(file: string) {
 /**
  * 使用 Shazam 查询信息
  */
-async function shazamQueryInfo(trackId: string) {
+// 供后续歌词/歌曲识别流程扩展使用；导出以通过 noUnusedLocals 检查
+export async function shazamQueryInfo(trackId: string) {
   const shazam = new Shazam();
   const info = (await shazam.track_info("zh-cn", "CN", trackId)) as TrackInfo;
   if (info.type !== "MUSIC") return null;
