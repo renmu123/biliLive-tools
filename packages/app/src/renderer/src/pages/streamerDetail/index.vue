@@ -258,6 +258,9 @@
                             <n-button text type="primary" @click="toggleSessionDetail(session)">
                               {{ expandedSessionKey === session.sessionKey ? "收起" : "详情" }}
                             </n-button>
+                            <n-button text type="primary" @click="openSessionMerge(session, index)">
+                              合并
+                            </n-button>
                           </td>
                         </tr>
                         <tr v-if="expandedSessionKey === session.sessionKey" class="detail-row">
@@ -301,6 +304,7 @@
       v-model:visible="recorderSettingVisible"
       @confirm="handleRecorderSettingConfirm"
     />
+    <SessionMergeModal v-if="mergeSession" :session="mergeSession" @close="mergeSession = null" />
   </div>
 </template>
 
@@ -313,6 +317,7 @@ import Artplayer from "@renderer/components/Artplayer/Index.vue";
 import AddRecorderModal from "@renderer/pages/Tools/pages/Recorder/components/addModal.vue";
 import SessionDanmaStats from "./components/SessionDanmaStats.vue";
 import RecordCalendar from "./components/RecordCalendar.vue";
+import SessionMergeModal from "./components/SessionMergeModal.vue";
 import { useTitle } from "@vueuse/core";
 import { openRecorderFolder, toLiveVideoPlayerPage } from "@renderer/utils/pages";
 import type { RecorderAPI } from "@biliLive-tools/http/types/recorder.js";
@@ -348,6 +353,7 @@ const activeTab = ref("timeline");
 const calendarRefreshKey = ref(0);
 const recentClips = ref<RecentRecordClipItem[]>([]);
 const expandedSessionKey = ref<string | null>(null);
+const mergeSession = ref<RecorderAPI["queryStreamerDetail"]["Resp"]["data"][number] | null>(null);
 const result = reactive<RecorderAPI["queryStreamerDetail"]["Resp"]>({
   recorderInfo: null,
   streamer: null,
@@ -638,6 +644,23 @@ const toggleSessionDetail = (
 ) => {
   expandedSessionKey.value =
     expandedSessionKey.value === session.sessionKey ? null : session.sessionKey;
+};
+
+const openSessionMerge = (
+  session: RecorderAPI["queryStreamerDetail"]["Resp"]["data"][number],
+  index: number,
+) => {
+  if (session.clips.length < 2) {
+    notice.warning({
+      title: session.clips.length === 1 ? "只有一个视频，无需合并" : "暂无视频可合并",
+    });
+    return;
+  }
+  if (resolveSessionStatus(index).label === "录制中") {
+    notice.warning({ title: "当前场次正在录制，请停止录制后再合并" });
+    return;
+  }
+  mergeSession.value = session;
 };
 
 const showSessionDetailPlaceholder = (
@@ -1157,6 +1180,10 @@ onUnmounted(stopRecorderInfoInterval);
 
 .operation-cell {
   white-space: nowrap;
+
+  .n-button + .n-button {
+    margin-left: 12px;
+  }
 }
 
 .pagination-row {
