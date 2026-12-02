@@ -5,11 +5,13 @@ import {
   defaultToJSON,
   genRecorderUUID,
   genRecordUUID,
+  getFFMPEGPath,
   utils,
   createDownloader,
 } from "@bililive-tools/manager";
 
 import { getInfo, getStream, getLiveStatus, getStrictStream } from "./stream.js";
+import { ChargeDownloader } from "./charge-engine.js";
 import DanmaClient from "./danma.js";
 
 import type {
@@ -19,6 +21,7 @@ import type {
   RecordHandle,
   VideoFileCreatedPayload,
   FormatName,
+  GetSavePath,
 } from "@bililive-tools/manager";
 
 function createRecorder(opts: RecorderCreateOpts): Recorder {
@@ -104,6 +107,123 @@ const ffmpegInputOptions: string[] = [
   "Referer:https://live.bilibili.com/",
 ];
 
+// 权限受限(guard)判定观察期：开播后该时段内取流为空视为"流尚未就绪"，
+// 不定性为权限受限(大航海等)，避免误跳导致漏录
+const GUARD_PENDING_MS = 5 * 60 * 1000;
+
+/**
+ * 充电专属直播解密录制(BiliDRM)：以 ChargeDownloader 替代通用下载器。
+ * 产物为解密后的标准 mp4 分段(60s 窗口)；弹幕互联/元数据注入暂不支持
+ * (引擎无 XmlStreamController，getExtraDataController 为 null)。
+ */
+interface StartChargeRecordArgs {
+  roomId: number;
+  owner: string;
+  title: string;
+  liveStartTime: Date;
+  recordStartTime: Date;
+  getSavePath: GetSavePath;
+}
+
+async function startChargeRecord(
+  this: Recorder,
+  args: StartChargeRecordArgs,
+): Promise<RecordHandle> {
+  const {
+    roomId,
+    owner,
+    title,
+    liveStartTime,
+    recordStartTime,
+    getSavePath: getSavePathFromArgs,
+  } = args;
+  const buildSavePath = (opts: { startTime: number; title?: string; extraMs?: boolean }) =>
+    getSavePathFromArgs({
+      owner,
+      title: opts.title ?? title,
+      startTime: opts.startTime,
+      liveStartTime,
+      recordStartTime,
+      extraMs: opts.extraMs,
+    });
+
+  this.emit("stateChange", { state: "recording" });
+  const downloader = new ChargeDownloader({
+    roomId,
+    cookie: this.auth,
+    getSavePath: buildSavePath,
+    title,
+    debugLevel: this.debugLevel ?? "none",
+    // 与通用下载器共用 setFFMPEGPath 注入的路径，避免引擎回退 PATH 上的 ffmpeg
+    ffmpegPath: getFFMPEGPath(),
+  });
+  downloader.on("videoFileCreated", (data) => {
+    // 录制句柄的 savePath 在构造时引擎尚未开窗，需在首个文件创建时回填
+    if (this.recordHandle && data.filename) {
+      this.recordHandle.savePath = data.filename;
+    }
+    this.emit("videoFileCreated", data);
+  });
+  downloader.on("videoFileCompleted", (data) => {
+    this.emit("videoFileCompleted", data);
+  });
+  downloader.on("DebugLog", (data) => {
+    this.emit("DebugLog", data);
+  });
+  downloader.on("progress", (progress) => {
+    if (this.recordHandle) {
+      this.recordHandle.progress = progress;
+    }
+    this.emit("progress", progress);
+  });
+
+  const stop = utils.singleton(async (reason?: string): Promise<void> => {
+    if (!this.recordHandle) return;
+    this.emit("stateChange", { state: "stopping-record" });
+    try {
+      await downloader.stop();
+    } catch (err) {
+      this.emit("DebugLog", {
+        type: "common",
+        text: `stop record error: ${String(err)}`,
+      });
+    }
+    this.usedStream = undefined;
+    this.usedSource = undefined;
+    this.emit("RecordStop", { recordHandle: this.recordHandle, reason });
+    this.recordHandle = undefined;
+    this.liveInfo = undefined;
+    this.emit("stateChange", { state: "idle" });
+    this.cache.set("qualityRetryLeft", this.qualityRetry);
+  });
+  downloader.on("ended", (reason: unknown) => {
+    // 引擎异常/下播终止 → 走统一 stop 流程
+    void stop(String(reason ?? ""));
+  });
+
+  const cut = utils.singleton(async (): Promise<void> => {
+    if (!this.recordHandle) return;
+    downloader.cut();
+  });
+
+  const recordHandle: RecordHandle = {
+    id: genRecordUUID(),
+    stream: "charge_hls",
+    source: "bilibili-charge",
+    recorderType: downloader.type,
+    url: "",
+    downloaderArgs: [],
+    savePath: downloader.videoFilePath,
+    stop,
+    cut,
+  };
+  this.recordHandle = recordHandle;
+  this.emit("RecordStart", recordHandle);
+  downloader.run();
+
+  return recordHandle;
+}
+
 const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async function ({
   getSavePath,
   isManualStart,
@@ -122,7 +242,11 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       liveStartTime: new Date(),
       recordStartTime: new Date(),
     };
-    this.emit("stateChange", { state: "idle" });
+    // 仅从 check-error 恢复时回落 idle；charge-skipped 等持续状态不应每周期
+    // 被重置为 idle 再改回(会造成状态抖动与 UI 标签闪烁)，其余状态保持原样即可
+    if (this.state === "check-error") {
+      this.emit("stateChange", { state: "idle" });
+    }
   } catch (error) {
     this.emit("stateChange", {
       state: "check-error",
@@ -146,18 +270,67 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
   const { owner, title, roomId, liveStartTime, recordStartTime } = liveInfo;
   this.liveInfo = liveInfo;
 
-  // 特殊直播间无法录制(付费/DRM 加密、大航海权限专属、密码房等)：识别后跳过并告知用户。
+  // 权限受限(guard/forbidden)观察期：取流返回空 ≠ 真无权限——直播刚开始时流可能尚未就绪，
+  // 立即定性跳过会造成漏录。观察期内(自开播起 GUARD_PENDING_MS)不做任何状态上报、
+  // 留待下一检查周期重查；超过观察期仍无流才判定权限专属/被拉黑，走下方通用跳过+通知。
+  // (观察期内不发状态变更：check-error/idle 来回翻转会造成 UI 抖动与时间线噪音)
+  // 手动点录制不走观察期：立即出真实结果，避免点击后无任何反馈
+  if (!liveInfo.canRecord && !isManualStart && ["guard", "forbidden"].includes(liveInfo.liveType)) {
+    const liveId = liveInfo.liveId;
+    if ((await this.cache.get("guardLiveId")) !== liveId) {
+      // 新场次：重置观察起点
+      await this.cache.set("guardLiveId", liveId);
+      await this.cache.set("guardFirstNoStreamAt", Date.now());
+    }
+    const firstNoStreamAt = await this.cache.get<number>("guardFirstNoStreamAt");
+    const pendingStart = Math.max(liveInfo.liveStartTime.getTime(), firstNoStreamAt ?? 0);
+    if (Date.now() - pendingStart < GUARD_PENDING_MS) {
+      return null;
+    }
+  }
+
+  // 特殊直播间无法录制(付费/DRM 加密、充电专属、大航海权限专属、密码房等)：识别后跳过并告知用户。
   // - 付费直播流为 DRM(SAMPLE-AES + Widevine/FairPlay/com.bilidrm)加密，ffmpeg 无法解密；
+  // - 充电专属(charge)：未开通账号取不到流 → 开通引导；已开通 → 走解密录制引擎
+  //   (BiliDRM 密钥协商 + ffmpeg 解密，见 charge-engine.ts)；
   // - 大航海/权限专属、密码房无观看权限时拿不到可用流。
-  // 如需强行尝试(例如后续接入其它录制方式)，可设置 recorder.recordCharge = true。
-  if (!liveInfo.canRecord && (this as any).recordCharge !== true) {
+  if (liveInfo.liveType === "charge") {
+    if (!liveInfo.canRecord) {
+      const suffix = liveInfo.chargeLink
+        ? `需开通充电专属观看，购买入口: ${liveInfo.chargeLink}`
+        : "需开通充电专属观看，请在直播间页打开通充入口";
+      this.emit("DebugLog", {
+        type: "error",
+        text: `检测到${liveInfo.liveTypeDesc}(room ${roomId})，无法录制，已跳过：${title}，${suffix}`,
+      });
+      // 通知上层：检测到无法录制的特殊直播(供推送通知使用，由 manager 按场次去重)
+      this.emit("ChargeLive", { channelId: this.channelId });
+      // 持续状态标识：特殊直播已跳过。仅在状态变化时 emit，避免每个检查周期重复写时间线
+      if (this.state !== "charge-skipped") {
+        this.emit("stateChange", {
+          state: "charge-skipped",
+          msg: `${liveInfo.liveTypeDesc}，已跳过录制，${suffix}`,
+        });
+      }
+      return null;
+    }
+    return startChargeRecord.call(this, {
+      roomId,
+      owner,
+      title,
+      liveStartTime,
+      recordStartTime,
+      getSavePath,
+    });
+  }
+
+  // 其余特殊类型(付费 DRM/大航海权限/密码房等)沿用通用门：canRecord=false 即跳过
+  if (!liveInfo.canRecord) {
     this.emit("DebugLog", {
       type: "error",
       text: `检测到${liveInfo.liveTypeDesc}(room ${roomId})，无法录制，已跳过：${title}`,
     });
-    // 通知上层：检测到无法录制的特殊直播(供推送通知使用，由 manager 按场次去重)
     this.emit("ChargeLive", { channelId: this.channelId });
-    // 持续状态标识：特殊直播已跳过。仅在状态变化时 emit，避免每个检查周期重复写时间线
     if (this.state !== "charge-skipped") {
       this.emit("stateChange", {
         state: "charge-skipped",
@@ -269,6 +442,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       debugLevel: this.debugLevel ?? "none",
       headers: {
         Referer: "https://live.bilibili.com/",
+        // charge 房已提前分流到解密录制引擎，不会进入本路径；普通流不携带 cookie
       },
       proxy: this.proxy,
     },
