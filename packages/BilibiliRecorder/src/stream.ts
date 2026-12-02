@@ -11,12 +11,53 @@ import {
   getRoomBaseInfo,
   getAnchorInRoom,
   getInfoByUser,
+  getPayPlayInfo,
+  getChargeRoomPlayInfo,
+  getWbiKeys,
 } from "./bilibili_api.js";
 import { assert } from "./utils.js";
 
 import type { RecorderCreateOpts } from "@bililive-tools/manager";
+import type { PayPlayInfo } from "./bilibili_api.js";
 
 const BiliQualities = [30000, 20000, 25000, 15000, 10000, 400, 250, 150, 80] as const;
+
+/**
+ * 充电专属(PayLive)信号判定：payPlay/getInfo 三字段并集。
+ * 生效的充电场次会出现非零 live_id / goods_id 或非空 live_validate_resp；
+ * 未开播、未开通的房间各字段全为 0/null。请求异常时调用方传 null → 无信号。
+ */
+export function hasChargeSignal(payPlay: PayPlayInfo | null | undefined): boolean {
+  if (!payPlay) return false;
+  return (
+    Number(payPlay.live_id ?? 0) !== 0 ||
+    Number(payPlay.goods_id ?? 0) !== 0 ||
+    payPlay.live_validate_resp != null
+  );
+}
+
+// WBI 密钥缓存：nav 密钥轮换频率低，charge 探测/录制复用，TTL 1h
+type WbiKeys = Awaited<ReturnType<typeof getWbiKeys>>;
+let wbiKeysCache: { keys: WbiKeys; fetchedAt: number } | null = null;
+const WBI_KEYS_TTL_MS = 3600_000;
+
+async function getWbiKeysCached(cookie?: string): Promise<WbiKeys> {
+  if (wbiKeysCache && Date.now() - wbiKeysCache.fetchedAt < WBI_KEYS_TTL_MS) {
+    return wbiKeysCache.keys;
+  }
+  const keys = await getWbiKeys({ cookie });
+  wbiKeysCache = { keys, fetchedAt: Date.now() };
+  return keys;
+}
+
+/**
+ * SSRF 校验与 CDN URL 构造：实现移至 safe-url.ts（供 bilibili_api.ts 共用，避免循环依赖），
+ * 此处按原 API 面再导出保持兼容。
+ */
+export { assertStreamUrlSafe, buildCdnStreamUrl } from "./safe-url.js";
+
+// 本模块内部也需构造 CDN URL（getStrictStream/getStream）
+import { buildCdnStreamUrl } from "./safe-url.js";
 
 export async function getStrictStream(
   roomId: number,
@@ -37,7 +78,7 @@ export async function getStrictStream(
   assert(streamInfo, "没有找到支持的流");
 
   const expectSource = streamInfo.url_info[0];
-  const url = expectSource.host + streamInfo.base_url + expectSource.extra;
+  const url = buildCdnStreamUrl(expectSource.host, streamInfo.base_url, expectSource.extra);
   return url;
 }
 
@@ -75,15 +116,19 @@ export async function getLiveStatus(channelId: string): Promise<{
 /**
  * 直播类型(B站专属)：
  * - normal:    普通直播，可正常录制
- * - paid:      付费/充电直播，流为 DRM(SAMPLE-AES + Widevine/FairPlay/com.bilidrm)加密，无法录制
+ * - paid:      付费直播，流为 DRM(SAMPLE-AES + Widevine/FairPlay/com.bilidrm)加密，无法录制
+ * - charge:    充电专属直播(PayLive)：需开通充电观看。账号已开通且能取到流时可录；
+ *              未开通时 canRecord=false，走 charge-skipped 并给出开通引导
  * - guard:     大航海/权限专属直播(舰长/提督/总督等)，无观看权限时拿不到流
  * - password:  密码加密直播间，未验证密码拿不到流
+ * - banned:    直播间被封禁/拉黑
  * - forbidden: 帐号被主播拉黑(小黑屋)且无流可取；流仍可取时按 normal 正常录制
  *              (信号仅 getInfoByUser 携带)
  */
 export type BiliLiveType =
   | "normal"
   | "paid"
+  | "charge"
   | "guard"
   | "password"
   | "banned"
@@ -92,7 +137,8 @@ export type BiliLiveType =
 
 const LIVE_TYPE_DESC: Record<BiliLiveType, string> = {
   normal: "普通直播",
-  paid: "付费/充电直播(DRM 加密)",
+  paid: "付费直播(DRM 加密)",
+  charge: "充电专属直播(需开通)",
   guard: "大航海/舰长专属直播，无观看权限",
   password: "密码加密直播",
   banned: "直播间已被封禁",
@@ -199,12 +245,14 @@ export async function getInfo(
   // 直播类型 + 中文提示
   liveType: BiliLiveType;
   liveTypeDesc: string;
-  // 能否录制(= 在播 && 普通直播 && 能拿到非加密流)
+  // 能否录制(= 在播 && 普通直播 && 能拿到非加密流；charge 房 = 带 cookie 取流探测非空流)
   canRecord: boolean;
-  // 是否为付费/充电直播(DRM)。保留向后兼容，等价于 liveType==="paid"
+  // 是否为付费/充电类直播(DRM 或充电专属)。保留向后兼容
   isCharge: boolean;
   // 封禁截止时间戳(秒级，仅 liveType==="banned" 时有意义，0=未指明)
   lockTill: number;
+  // 充电专属房的开通/购买跳转链接(未开通时供 UI/通知引导)
+  chargeLink?: string;
 }> {
   const roomInit = await getRoomInit(Number(channelId));
   // 判断 1：是否在直播。仅看 live_status，不混入加密/付费等房间特殊状态。
@@ -249,9 +297,11 @@ export async function getInfo(
   }
 
   // 判断 2 + 3：直播类型与能否录制。仅在播时才探测流(不在播无需多余请求)。
-  // 判定细节与优先级见 classifyRoom；类型口径对齐 B站 web 前端(不使用 is_sp/special_type)。
+  // 判定细节与优先级见 classifyRoom；类型口径对齐 B站 web 前端(不使用 is_sp/special_type)，
+  // 仅把 is_sp/special_type 作为充电(payPlay)探测的触发信号之一。
   let liveType: BiliLiveType = "normal";
   let canRecord = false;
+  let chargeLink: string | undefined;
   // 封禁截止(秒级)：room_init 优先，取流成功时回读取流接口的
   let lockTill = roomInit.lock_till || 0;
   if (living) {
@@ -265,21 +315,53 @@ export async function getInfo(
       // 流可取时按普通直播录制；仅当确实无流时才用 forbidden 替代 guard，给出准确原因
       const forbidden = await isRoomForbidden(Number(channelId));
       // 取流探测：加密房也取流，读取 pwd_verified 完整口径(已验证密码的会话放行按流判定)
+      const paidByRoomInit = roomInit.is_sp === 1 || roomInit.special_type === 1;
       try {
         const playInfo = await getRoomPlayInfo(Number(channelId), {
           cookie: opts.cookie,
         });
-        ({ liveType, canRecord } = classifyRoom({
-          living,
-          isLocked: roomInit.is_locked || !!playInfo.is_locked,
-          isHidden: !!roomInit.is_hidden,
-          encrypted: !!roomInit.encrypted,
-          pwdVerified: playInfo.pwd_verified === true || roomInit.pwd_verified === true,
-          allSpecialTypes: playInfo.all_special_types ?? [],
-          streamDRM: isDRMStream(playInfo.playurl_info?.playurl?.stream),
-          hasStream: (playInfo.playurl_info?.playurl?.stream?.length ?? 0) > 0,
-        }));
-        lockTill = roomInit.lock_till || playInfo.lock_till || 0;
+        const allSpecialTypes = playInfo.all_special_types ?? [];
+        const streamDRM = isDRMStream(playInfo.playurl_info?.playurl?.stream);
+        // 充电(payPlay)探测触发信号：DRM 付费标记(203/codec.drm)或 room_init 付费标记，
+        // 普通房不额外请求。探测异常/无信号 → 不臆断为 charge，交回 classifyRoom 口径。
+        const payMarked = allSpecialTypes.includes(203) || streamDRM || paidByRoomInit;
+        const payPlay = payMarked
+          ? await getPayPlayInfo(Number(channelId), {
+              cookie: opts.cookie,
+            }).catch(() => null)
+          : null;
+        if (payPlay && hasChargeSignal(payPlay)) {
+          // 充电专属房：服务端只向 WBI 签名 + supported_drms 声明的请求下发流
+          // (普通探测恒为空)，用专用探测判定能否取流(= 账号已开通且能取到加密流)
+          liveType = "charge";
+          try {
+            const wbiKeys = await getWbiKeysCached(opts.cookie);
+            const chargeInfo = await getChargeRoomPlayInfo(Number(channelId), {
+              cookie: opts.cookie,
+              wbiKeys,
+            });
+            canRecord = chargeInfo.streamUrls.length > 0;
+          } catch {
+            // 探测异常(未开通/风控/网络) → 不可录，走开通引导
+            canRecord = false;
+          }
+          chargeLink =
+            typeof payPlay.goods_link === "string" && payPlay.goods_link
+              ? payPlay.goods_link
+              : undefined;
+        } else {
+          ({ liveType, canRecord } = classifyRoom({
+            living,
+            isLocked: roomInit.is_locked || !!playInfo.is_locked,
+            isHidden: !!roomInit.is_hidden,
+            encrypted: !!roomInit.encrypted,
+            pwdVerified: playInfo.pwd_verified === true || roomInit.pwd_verified === true,
+            allSpecialTypes,
+            streamDRM,
+            hasStream: (playInfo.playurl_info?.playurl?.stream?.length ?? 0) > 0,
+          }));
+          lockTill = roomInit.lock_till || playInfo.lock_till || 0;
+        }
       } catch {
         ({ liveType, canRecord } = classifyRoom({
           living,
@@ -313,8 +395,10 @@ export async function getInfo(
     liveType,
     liveTypeDesc,
     canRecord,
-    isCharge: liveType === "paid",
+    isCharge: liveType === "paid" || liveType === "charge",
     lockTill,
+    // 充电专属房的开通/购买跳转链接(未开通时用于 UI/通知引导)
+    chargeLink,
     owner,
     title,
     avatar,
@@ -564,7 +648,7 @@ export async function getStream(
   }
 
   const host = opts.customHost ? `https://${opts.customHost}` : expectSource.host;
-  const url = host + liveInfo.base_url + expectSource.extra;
+  const url = buildCdnStreamUrl(host, liveInfo.base_url, expectSource.extra);
 
   return {
     ...liveInfo,

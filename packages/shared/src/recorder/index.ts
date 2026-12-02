@@ -122,7 +122,7 @@ async function sendChargeLiveNotification(
   config: RecorderConfigType,
 ) {
   const name = recorder?.liveInfo?.owner ? recorder.liveInfo.owner : config.remarks;
-  // 通知会触发于付费/大航海权限/密码房等所有不可录类型，用 liveInfo 的类型提示精确措辞，
+  // 通知会触发于付费/充电专属/大航海权限/密码房等所有不可录类型，用 liveInfo 的类型提示精确措辞，
   // 取不到时回退为通用「特殊直播」，不写死「付费直播(DRM)」以免对 guard/密码房误导。
   const typeDesc = recorder?.liveInfo?.liveTypeDesc ?? "特殊直播";
   const title = `${name}(${config.channelId}) 正在进行${typeDesc}`;
@@ -133,7 +133,14 @@ async function sendChargeLiveNotification(
     notifyType = globalConfig?.notification?.taskNotificationType["chargeLive"];
   }
 
-  const desp = `标题：${recorder?.liveInfo?.title}\n该直播为${typeDesc}，无法自动录制`;
+  // 充电专属未开通时给开通引导(购买入口)
+  const chargeHint =
+    recorder?.liveInfo?.liveType === "charge"
+      ? recorder.liveInfo.chargeLink
+        ? `\n开通入口：${recorder.liveInfo.chargeLink}`
+        : "\n需在直播间开通充电专属观看后再录制"
+      : "";
+  const desp = `标题：${recorder?.liveInfo?.title}\n该直播为${typeDesc}，无法自动录制${chargeHint}`;
   if (notifyType === "system") {
     const event = await sendBySystem(title, `${desp}\n点击打开直播间`);
     // @ts-ignore

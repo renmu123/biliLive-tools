@@ -86,7 +86,7 @@ export interface RecorderCreateOpts<E extends AnyObject = UnknownObject> {
   /** 用于指定录制文件格式，auto时，分段使用ts，不分段使用mp4 */
   videoFormat?: "auto" | "ts" | "mkv" | "flv";
   /** 录制类型 */
-  recorderType?: "auto" | "ffmpeg" | "mesio" | "bililive";
+  recorderType?: "auto" | "ffmpeg" | "mesio" | "bililive" | "charge";
   /** 流格式优先级 */
   formatriorities?: Array<"flv" | "hls">;
   /** 只录制音频 */
@@ -227,13 +227,17 @@ export interface Recorder<E extends AnyObject = UnknownObject>
     liveId?: string;
     recordStartTime: Date;
     area?: string;
-    // 直播类型(各平台可选填，目前仅 B站)：normal/paid/guard/password 等
+    // 房间号(B站等平台；用于展示与录制参数回填)
+    roomId?: number;
+    // 直播类型(各平台可选填，目前仅 B站)：normal/paid/charge/guard/password/banned 等
     liveType?: string;
     liveTypeDesc?: string;
-    // 能否录制(在播 && 普通直播 && 可拿到非加密流)
+    // 能否录制(在播 && 普通直播 && 可拿到非加密流；charge 房 = 带 cookie 取流探测非空流)
     canRecord?: boolean;
     // 封禁截止时间戳(秒级，仅 B站 is_locked 房间有值，0=未指明)
     lockTill?: number;
+    // 充电专属房的开通/购买跳转链接(B站 charge 类型未开通时用于引导)
+    chargeLink?: string;
   };
   tempStopIntervalCheck?: boolean;
   timeline?: RecorderTimelineItem[];

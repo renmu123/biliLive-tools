@@ -46,6 +46,13 @@ export const getConfigPath = async () => {
     }
   }
 
+  // dev 模式没有打包资源目录：二进制缺失时回退到 PATH 上的可执行文件，
+  // 避免录制动辄 ENOENT(由调用方按需 fallback，不影响打包版行为)
+  if (!app.isPackaged) {
+    if (!fs.existsSync(FFMPEG_PATH)) FFMPEG_PATH = "ffmpeg";
+    if (!fs.existsSync(FFPROBE_PATH)) FFPROBE_PATH = "ffprobe";
+  }
+
   return {
     APP_CONFIG_PATH,
     VIDEO_PRESET_PATH,
