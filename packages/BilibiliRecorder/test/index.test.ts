@@ -278,3 +278,48 @@ describe("BilibiliRecorder charge 集成", () => {
     expect(opts.headers).toEqual({ Referer: "https://live.bilibili.com/" });
   });
 });
+
+describe("provider.matchURL / resolveChannelInfoFromURL 识别", () => {
+  it("标准链接(带协议)可识别", () => {
+    expect(provider.matchURL("https://live.bilibili.com/675632")).toBe(true);
+    expect(provider.matchURL("https://live.bilibili.com/675632?live_from=85001")).toBe(true);
+  });
+
+  it("无协议链接(live.bilibili.com/xxx)可识别", () => {
+    expect(provider.matchURL("live.bilibili.com/675632")).toBe(true);
+    expect(provider.matchURL("  live.bilibili.com/675632  ")).toBe(true);
+  });
+
+  it("纯数字房间号可识别，非数字不识别", () => {
+    expect(provider.matchURL("675632")).toBe(true);
+    expect(provider.matchURL(" 675632 ")).toBe(true);
+    expect(provider.matchURL("abc")).toBe(false);
+    expect(provider.matchURL("https://www.douyu.com/675632")).toBe(false);
+  });
+
+  it("resolveChannelInfoFromURL：纯数字房间号直接作为房间 ID", async () => {
+    vi.mocked(getInfo).mockResolvedValue({
+      roomId: 675632,
+      title: "t",
+      owner: "o",
+      uid: 1,
+      avatar: "a",
+    } as never);
+
+    const info = await provider.resolveChannelInfoFromURL!("675632");
+    expect(info?.id).toBe("675632");
+  });
+
+  it("resolveChannelInfoFromURL：无协议链接补协议后解析", async () => {
+    vi.mocked(getInfo).mockResolvedValue({
+      roomId: 675632,
+      title: "t",
+      owner: "o",
+      uid: 1,
+      avatar: "a",
+    } as never);
+
+    const info = await provider.resolveChannelInfoFromURL!("live.bilibili.com/675632");
+    expect(info?.id).toBe("675632");
+  });
+});

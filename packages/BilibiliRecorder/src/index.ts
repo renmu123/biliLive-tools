@@ -644,13 +644,23 @@ export const provider: RecorderProvider<Record<string, unknown>> = {
   siteURL: "https://live.bilibili.com/",
 
   matchURL(channelURL) {
-    return /https?:\/\/(?:.*?\.)?bilibili.com\//.test(channelURL);
+    const url = channelURL.trim();
+    // 支持三种形式：标准链接(https://live.bilibili.com/xxx)、无协议链接(live.bilibili.com/xxx)、纯数字房间号
+    return (
+      /https?:\/\/(?:.*?\.)?bilibili\.com\//.test(url) ||
+      /^live\.bilibili\.com\//i.test(url) ||
+      /^\d+$/.test(url)
+    );
   },
 
   async resolveChannelInfoFromURL(channelURL) {
     if (!this.matchURL(channelURL)) return null;
 
-    const id = path.basename(new URL(channelURL).pathname);
+    const url = channelURL.trim();
+    // 纯数字直接作为房间号；无协议链接补上协议后解析，避免 new URL 抛错
+    const id = /^\d+$/.test(url)
+      ? url
+      : path.basename(new URL(/^live\.bilibili\.com\//i.test(url) ? `https://${url}` : url).pathname);
     const info = await getInfo(id);
 
     return {
