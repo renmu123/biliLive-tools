@@ -98,7 +98,7 @@ export async function getMasterInfo(userId: number) {
       follower_num: number;
       medal_name: string;
     }>
-  >(`http://api.live.bilibili.com/live_user/v1/Master/info?uid=${userId}`);
+  >(`https://api.live.bilibili.com/live_user/v1/Master/info?uid=${userId}`);
 
   assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
 
@@ -134,59 +134,45 @@ export async function getInfoByUser(roomId: number) {
   return res.data.data;
 }
 
-export async function getStatusInfoByUIDs<UID extends number>(userIds: UID[]) {
-  const res = await requester.get<
-    BilibiliResp<
-      Record<
-        UID,
-        {
-          title: string;
-          uname: string;
-          face: string;
-          live_status: LiveStatus;
-          cover_from_user: string;
-          live_time: number;
-          online: number;
-          room_id: number;
-          short_id: number;
-          // 父分区名称
-          area_v2_parent_name: string;
-        }
-      >
-    >
-  >("http://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", {
-    params: { uids: userIds },
-  });
-
-  assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
-
-  return res.data.data;
+/**
+ * getRoomBaseInfo 批量接口的原始响应条目(2026-12 实测字段)。
+ * 注意与原 get_status_info_by_uids 的字段差异：
+ * - live_time 为东八区字符串 "YYYY-MM-DD HH:mm:ss"，未开播为 "0000-00-00 00:00:00"
+ * - 封面为 cover(原 cover_from_user)、父分区为 parent_area_name(原 area_v2_parent_name)
+ * - 无 face(头像)、无 lock_till 字段
+ */
+export interface RoomBaseInfoItem {
+  room_id: number;
+  uid: number;
+  title: string;
+  uname: string;
+  /** 东八区 "YYYY-MM-DD HH:mm:ss"；未开播为 "0000-00-00 00:00:00" */
+  live_time: string;
+  live_status: LiveStatus;
+  cover: string;
+  /** 父分区名称(对应原 status 接口的 area_v2_parent_name) */
+  parent_area_name?: string;
+  area_name?: string;
+  is_encrypted: boolean;
+  lock_status?: number;
+  hidden_status?: number;
 }
 
-export async function getRoomBaseInfo<RoomId extends number>(roomId: RoomId) {
+/**
+ * 批量查询房间基础信息(免登录、稳定，替代已风控的 get_status_info_by_uids)。
+ * 请求必须重复 room_ids 参数(room_ids=a&room_ids=b)，逗号分隔会返回 code -400；
+ * 响应 by_room_ids 以真实 room_id 为键(请求短号时键为解析后的 room_id)。
+ */
+export async function getRoomBaseInfoRaw<RoomId extends number>(roomIds: RoomId[]) {
+  const params = roomIds.map((id) => `room_ids=${id}`).join("&");
   const res = await requester.get<
     BilibiliResp<{
       by_uids: {};
-      by_room_ids: Record<
-        RoomId,
-        {
-          title: string;
-          uname: string;
-          live_time: string;
-          // face: string;
-          live_status: LiveStatus;
-          cover: string;
-          is_encrypted: boolean;
-          // live_time: number;
-          // online: number;
-          // room_id: number;
-          // short_id: number;
-        }
-      >;
+      by_room_ids: Record<RoomId, RoomBaseInfoItem>;
     }>
-  >("https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo", {
-    params: { room_ids: roomId, req_biz: "web_room_componet" },
-  });
+  >(
+    `https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo?${params}&req_biz=web_room_componet`,
+  );
 
   assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
 

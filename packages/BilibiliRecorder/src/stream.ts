@@ -4,17 +4,16 @@ import {
   FormatInfo,
   getRoomInit,
   getRoomPlayInfo,
-  getStatusInfoByUIDs,
   ProtocolInfo,
   SourceProfile,
   StreamProfile,
-  getRoomBaseInfo,
   getAnchorInRoom,
   getInfoByUser,
   getPayPlayInfo,
   getChargeRoomPlayInfo,
   getWbiKeys,
 } from "./bilibili_api.js";
+import { getRoomBaseInfoList } from "./room-status.js";
 import { assert } from "./utils.js";
 
 import type { RecorderCreateOpts } from "@bililive-tools/manager";
@@ -88,28 +87,17 @@ export async function getLiveStatus(channelId: string): Promise<{
   owner: string;
   title: string;
 }> {
-  const obj = await getRoomBaseInfo(Number(channelId));
-  const data = obj[Number(channelId)];
-  if (data) {
-    const startTime = new Date(data.live_time);
-    return {
-      // living 仅反映主播是否在播(live_status===1)；加密/付费/权限等"房间特殊状态"
-      // 不并入 living，由 getInfo 的 liveType/canRecord 单独判定。
-      living: data.live_status === 1,
-      liveId: utils.md5(`${channelId}-${startTime?.getTime()}`),
-      owner: data.uname,
-      title: data.title,
-    };
-  }
-
-  const roomInit = await getRoomInit(Number(channelId));
-  const startTime = new Date(roomInit.live_time * 1000);
+  // 批量接口(带退避与 room_init 降级)保证单点接口异常不中断开播检测
+  const list = await getRoomBaseInfoList([Number(channelId)]);
+  const data = list[Number(channelId)];
+  const startTime = new Date((data?.live_time ?? 0) * 1000);
   return {
-    living: roomInit.live_status === 1,
-    liveId: utils.md5(`${roomInit.room_id}-${startTime?.getTime()}`),
-    ...roomInit,
-    owner: "",
-    title: "",
+    // living 仅反映主播是否在播(live_status===1)；加密/付费/权限等"房间特殊状态"
+    // 不并入 living，由 getInfo 的 liveType/canRecord 单独判定。
+    living: data?.live_status === 1,
+    liveId: utils.md5(`${channelId}-${startTime.getTime()}`),
+    owner: data?.uname ?? "",
+    title: data?.title ?? "",
   };
 }
 
@@ -260,30 +248,24 @@ export async function getInfo(
   const recordStartTime = new Date();
 
   // 基础信息(主播名/标题/封面等)始终获取，供频道预览(离线也要展示)。
+  // 走 getRoomBaseInfo 批量接口(原 get_status_info_by_uids 已被 IP 风控)，
+  // 字段差异由防腐层适配；批量失败退避后降级 room_init 单查，保证不中断。
   let owner = "";
   let title = "";
+  // getRoomBaseInfo 无 face(头像)字段，avatar 置空(与 StreamGet 兜底分支口径一致)
   let avatar = "";
   let cover = "";
   let area = "";
   let liveStartTime = new Date(0);
-  const { [roomInit.uid]: status } = await getStatusInfoByUIDs([roomInit.uid]);
+  const statusList = await getRoomBaseInfoList([roomInit.room_id]);
+  const status = statusList[roomInit.room_id];
   if (status) {
     owner = status.uname;
     title = status.title;
-    avatar = status.face;
+    avatar = status.face ?? "";
     cover = status.cover_from_user;
     area = status.area_v2_parent_name;
     liveStartTime = new Date(status.live_time * 1000);
-  } else {
-    // 未获取到直播间信息(可能是加密房等)，换一个接口取基础信息
-    const data = await getRoomBaseInfo(Number(channelId));
-    const base = data[Number(channelId)];
-    if (base) {
-      owner = base.uname;
-      title = base.title;
-      cover = base.cover;
-      liveStartTime = new Date(base.live_time);
-    }
   }
 
   // 我也不知道为啥上面的两个接口可能获取不到主播名，那就尝试换一个接口再取一次
