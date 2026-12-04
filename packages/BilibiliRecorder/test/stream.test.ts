@@ -4,7 +4,8 @@ import {
   getRoomInit,
   getRoomPlayInfo,
   getRoomBaseInfo,
-  getStatusInfoByUIDs,
+  getRoomInfo,
+  getMasterInfo,
   getAnchorInRoom,
   LiveStatus,
 } from "../src/bilibili_api";
@@ -15,13 +16,14 @@ vi.mock("../src/bilibili_api", () => ({
   getRoomInit: vi.fn(),
   getRoomPlayInfo: vi.fn(),
   getRoomBaseInfo: vi.fn(),
-  getStatusInfoByUIDs: vi.fn(),
+  getRoomInfo: vi.fn(),
+  getMasterInfo: vi.fn(),
   getAnchorInRoom: vi.fn(),
 }));
 
 describe("stream.ts", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   describe("getStrictStream", () => {
@@ -196,6 +198,14 @@ describe("stream.ts", () => {
   });
 
   describe("getInfo", () => {
+    beforeEach(() => {
+      vi.mocked(getMasterInfo).mockResolvedValue({
+        info: { uname: "test_user", face: "avatar_url" },
+        exp: { level: 1 },
+        follower_num: 0,
+        medal_name: "",
+      });
+    });
     it("应该正确返回直播间详细信息", async () => {
       const mockRoomInit = {
         room_id: 67890,
@@ -207,31 +217,33 @@ describe("stream.ts", () => {
         is_sp: 0 as 0 | 1,
       };
 
-      const mockStatusInfo = {
-        12345: {
-          live_time: 1704067200,
-          uname: "test_user",
-          title: "test_title",
-          face: "avatar_url",
-          cover_from_user: "cover_url",
-          live_status: 1 as LiveStatus,
-          online: 1000,
-          room_id: 67890,
-          short_id: 0,
-        },
+      const mockRoomInfo = {
+        uid: 12345,
+        live_time: "2024-01-01 08:00:00",
+        title: "test_title",
+        user_cover: "cover_url",
+        parent_area_name: "游戏",
+        live_status: 1 as LiveStatus,
+        online: 1000,
+        attention: 100,
+        description: "",
+        pk_status: 0,
+        room_id: 67890,
+        short_id: 0,
       };
 
       vi.mocked(getRoomInit).mockResolvedValue(mockRoomInit);
-      vi.mocked(getStatusInfoByUIDs).mockResolvedValue(mockStatusInfo);
+      vi.mocked(getRoomInfo).mockResolvedValue(mockRoomInfo);
       // 普通直播：能拿到流，无 203，非加密 → 可录制
       vi.mocked(getRoomPlayInfo).mockResolvedValue({
         all_special_types: [],
         playurl_info: { playurl: { stream: [{}] } },
       } as any);
 
-      const info = await getInfo("67890");
-      expect(getRoomInit).toHaveBeenCalledWith(67890);
-      expect(getStatusInfoByUIDs).toHaveBeenCalledWith([12345]);
+      const info = await getInfo("14");
+      expect(getRoomInit).toHaveBeenCalledWith(14);
+      expect(getRoomInfo).toHaveBeenCalledWith(67890);
+      expect(getMasterInfo).toHaveBeenCalledWith(12345);
       expect(info.recordStartTime).not.toBeUndefined();
       expect(info.liveStartTime).toEqual(new Date(1704067200000));
       expect(info).contains({
@@ -241,6 +253,7 @@ describe("stream.ts", () => {
         title: "test_title",
         avatar: "avatar_url",
         cover: "cover_url",
+        area: "游戏",
         roomId: 67890,
         liveId: utils.md5("67890-1704067200000"),
       });
@@ -262,9 +275,11 @@ describe("stream.ts", () => {
         is_sp: 0,
         special_type: 0,
       });
-      vi.mocked(getStatusInfoByUIDs).mockResolvedValue({
-        12345: { uname: "", title: "已有标题", live_time: 1704067200 },
+      vi.mocked(getRoomInfo).mockResolvedValue({
+        title: "已有标题",
+        live_time: "2024-01-01 08:00:00",
       } as any);
+      vi.mocked(getMasterInfo).mockResolvedValue({ info: { uname: "", face: "" } } as any);
       vi.mocked(getAnchorInRoom).mockResolvedValue({ info: { uname: "补全的主播名" } });
       vi.mocked(getRoomPlayInfo).mockResolvedValue({
         all_special_types: [],
@@ -279,18 +294,19 @@ describe("stream.ts", () => {
       expect(info.canRecord).toBe(true);
     });
 
-    const mockChargeStatusInfo = {
-      12345: {
-        live_time: 1704067200,
-        uname: "charge_user",
-        title: "charge_title",
-        face: "avatar_url",
-        cover_from_user: "cover_url",
-        live_status: 1 as LiveStatus,
-        online: 1000,
-        room_id: 99999,
-        short_id: 0,
-      },
+    const mockChargeRoomInfo = {
+      uid: 12345,
+      live_time: "2024-01-01 08:00:00",
+      title: "charge_title",
+      user_cover: "cover_url",
+      parent_area_name: "游戏",
+      live_status: 1 as LiveStatus,
+      online: 1000,
+      attention: 100,
+      description: "",
+      pk_status: 0,
+      room_id: 99999,
+      short_id: 0,
     };
 
     it("充电直播(is_sp=1 或 special_type=1)应判 paid 且不可录制", async () => {
@@ -306,7 +322,7 @@ describe("stream.ts", () => {
       };
 
       vi.mocked(getRoomInit).mockResolvedValue(mockRoomInit);
-      vi.mocked(getStatusInfoByUIDs).mockResolvedValue(mockChargeStatusInfo as any);
+      vi.mocked(getRoomInfo).mockResolvedValue(mockChargeRoomInfo);
       vi.mocked(getRoomPlayInfo).mockResolvedValue({
         all_special_types: [],
         playurl_info: { playurl: { stream: [{}] } },
@@ -332,7 +348,7 @@ describe("stream.ts", () => {
       };
 
       vi.mocked(getRoomInit).mockResolvedValue(mockRoomInit);
-      vi.mocked(getStatusInfoByUIDs).mockResolvedValue(mockChargeStatusInfo as any);
+      vi.mocked(getRoomInfo).mockResolvedValue(mockChargeRoomInfo);
       vi.mocked(getRoomPlayInfo).mockResolvedValue({
         all_special_types: [50, 203],
         playurl_info: { playurl: { stream: [{}] } },
@@ -356,7 +372,7 @@ describe("stream.ts", () => {
       };
 
       vi.mocked(getRoomInit).mockResolvedValue(mockRoomInit);
-      vi.mocked(getStatusInfoByUIDs).mockResolvedValue(mockChargeStatusInfo as any);
+      vi.mocked(getRoomInfo).mockResolvedValue(mockChargeRoomInfo);
       // 取流接口正常返回(无异常)，但 stream 为空 → 权限受限
       vi.mocked(getRoomPlayInfo).mockResolvedValue({
         all_special_types: [],
@@ -382,7 +398,7 @@ describe("stream.ts", () => {
       };
 
       vi.mocked(getRoomInit).mockResolvedValue(mockRoomInit);
-      vi.mocked(getStatusInfoByUIDs).mockResolvedValue(mockChargeStatusInfo as any);
+      vi.mocked(getRoomInfo).mockResolvedValue(mockChargeRoomInfo);
       // 网络/瞬时错误：不应臆断为权限受限
       vi.mocked(getRoomPlayInfo).mockRejectedValue(new Error("network error"));
 
@@ -404,7 +420,7 @@ describe("stream.ts", () => {
       };
 
       vi.mocked(getRoomInit).mockResolvedValue(mockRoomInit);
-      vi.mocked(getStatusInfoByUIDs).mockResolvedValue(mockChargeStatusInfo as any);
+      vi.mocked(getRoomInfo).mockResolvedValue(mockChargeRoomInfo);
       vi.mocked(getRoomPlayInfo).mockResolvedValue({} as any);
 
       const info = await getInfo("99999");

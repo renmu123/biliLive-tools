@@ -4,7 +4,8 @@ import {
   FormatInfo,
   getRoomInit,
   getRoomPlayInfo,
-  getStatusInfoByUIDs,
+  getRoomInfo,
+  getMasterInfo,
   ProtocolInfo,
   SourceProfile,
   StreamProfile,
@@ -46,18 +47,22 @@ export async function getLiveStatus(channelId: string): Promise<{
   owner: string;
   title: string;
 }> {
-  const obj = await getRoomBaseInfo(Number(channelId));
-  const data = obj[Number(channelId)];
-  if (data) {
-    const startTime = new Date(data.live_time);
-    return {
-      // living 仅反映主播是否在播(live_status===1)；加密/付费/权限等"房间特殊状态"
-      // 不并入 living，由 getInfo 的 liveType/canRecord 单独判定。
-      living: data.live_status === 1,
-      liveId: utils.md5(`${channelId}-${startTime?.getTime()}`),
-      owner: data.uname,
-      title: data.title,
-    };
+  try {
+    const obj = await getRoomBaseInfo(Number(channelId));
+    const data = obj[Number(channelId)];
+    if (data) {
+      const startTime = new Date(data.live_time);
+      return {
+        // living 仅反映主播是否在播(live_status===1)；加密/付费/权限等"房间特殊状态"
+        // 不并入 living，由 getInfo 的 liveType/canRecord 单独判定。
+        living: data.live_status === 1,
+        liveId: utils.md5(`${channelId}-${startTime?.getTime()}`),
+        owner: data.uname,
+        title: data.title,
+      };
+    }
+  } catch (error) {
+    console.warn("获取B站直播间信息失败", error);
   }
 
   const roomInit = await getRoomInit(Number(channelId));
@@ -121,15 +126,19 @@ export async function getInfo(
   let avatar = "";
   let cover = "";
   let area = "";
-  let liveStartTime = new Date(0);
-  const { [roomInit.uid]: status } = await getStatusInfoByUIDs([roomInit.uid]);
-  if (status) {
-    owner = status.uname;
-    title = status.title;
-    avatar = status.face;
-    cover = status.cover_from_user;
-    area = status.area_v2_parent_name;
-    liveStartTime = new Date(status.live_time * 1000);
+  let liveStartTime = new Date(roomInit.live_time * 1000);
+  const roomInfo = await getRoomInfo(roomInit.room_id);
+  if (roomInfo) {
+    title = roomInfo.title;
+    cover = roomInfo.user_cover;
+    area = roomInfo.parent_area_name;
+    try {
+      const master = await getMasterInfo(roomInit.uid);
+      owner = master.info.uname;
+      avatar = master.info.face;
+    } catch (error) {
+      console.warn("获取B站主播信息失败", error);
+    }
   } else {
     // 未获取到直播间信息(可能是加密房等)，换一个接口取基础信息
     const data = await getRoomBaseInfo(Number(channelId));
@@ -142,7 +151,7 @@ export async function getInfo(
     }
   }
 
-  // 我也不知道为啥上面的两个接口可能获取不到主播名，那就尝试换一个接口再取一次
+  // 主播信息缺失时，尝试从房间主播接口补全名称。
   if (!owner) {
     try {
       const anchor = await getAnchorInRoom(roomInit.room_id);
