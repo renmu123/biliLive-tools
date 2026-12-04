@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client, TvQrcodeLogin } from "@renmu/bili-api";
+import { Client, Common, TvQrcodeLogin } from "@renmu/bili-api";
 import { appConfig } from "../../src/config.js";
 import { biliApi, checkBiliAccountLoop } from "../../src/task/bili.js";
 import { taskQueue } from "../../src/task/task.js";
 import { parseWebLogin } from "../../src/biliLogin.js";
 import type { BiliUser } from "@biliLive-tools/types";
+
+vi.mock("../../src/db/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/db/index.js")>()),
+  statisticsService: { query: vi.fn(), addOrUpdate: vi.fn() },
+}));
 
 const webUser = (): BiliUser => ({
   ...parseWebLogin({
@@ -41,6 +46,13 @@ describe("Web / TV 账号授权兼容", () => {
     });
     vi.spyOn(appConfig, "get").mockReturnValue({ accountAutoCheck: true } as any);
     vi.spyOn(taskQueue, "list").mockReturnValue([]);
+    vi.spyOn(Common.prototype, "getBiliTicket").mockResolvedValue({
+      ticket: "ticket",
+      created_at: Math.floor(Date.now() / 1000),
+      ttl: 3600,
+      context: {},
+      nav: { img: "", sub: "" },
+    });
     vi.spyOn(Object.getPrototypeOf(api.user), "getMyInfo").mockResolvedValue({
       profile: { mid: 123, name: "测试账号", face: "avatar" },
     });

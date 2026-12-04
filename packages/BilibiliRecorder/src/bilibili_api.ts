@@ -129,7 +129,6 @@ export async function getStatusInfoByUIDs<UID extends number>(userIds: UID[]) {
   >("http://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", {
     params: { uids: userIds },
   });
-  console.log(res);
 
   assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
 

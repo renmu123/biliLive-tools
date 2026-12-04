@@ -1,4 +1,4 @@
-﻿import path from "node:path";
+import path from "node:path";
 import fs from "fs-extra";
 import axios from "axios";
 
@@ -7,6 +7,7 @@ import { parseBiliCookie } from "../biliLogin.js";
 import M3U8Downloader from "@renmu/m3u8-downloader";
 import { appConfig } from "../config.js";
 import { container } from "../index.js";
+import { statisticsService } from "../db/index.js";
 
 import {
   BiliAddVideoTask,
@@ -96,7 +97,7 @@ async function sendNotifyWithThrottle(
 /**
  * 生成client
  */
-function createClient(uid?: number) {
+async function createClient(uid?: number) {
   const client = new Client();
 
   const mid = uid || appConfig.get("uid");
@@ -106,7 +107,42 @@ function createClient(uid?: number) {
   }
   const user = readUser(mid);
   if (user) {
-    client.setAuth(user!.cookie, user!.mid, user!.accessToken);
+    await client.setAuth(user.cookie, user.mid, user.accessToken);
+    const key = `bili_ticket_${mid}`;
+    const cached = statisticsService.query(key);
+    let ticketCookie: { bili_ticket: string; bili_ticket_expires: number } | undefined;
+    if (cached) {
+      try {
+        const value = JSON.parse(cached.value);
+        if (
+          typeof value?.bili_ticket === "string" &&
+          value.bili_ticket &&
+          typeof value.bili_ticket_expires === "number" &&
+          value.bili_ticket_expires > Math.floor(Date.now() / 1000)
+        ) {
+          ticketCookie = value;
+        }
+      } catch {
+        log.warn("bili_ticket 缓存解析失败", mid);
+      }
+    }
+    if (!ticketCookie) {
+      const ticket = await client.common.getBiliTicket(true);
+      ticketCookie = {
+        bili_ticket: ticket.ticket,
+        bili_ticket_expires: ticket.created_at + ticket.ttl,
+      };
+      statisticsService.addOrUpdate({
+        where: { stat_key: key },
+        create: { stat_key: key, value: JSON.stringify(ticketCookie) },
+      });
+    }
+    await client.setAuth({ ...user.cookie, ...ticketCookie }, user.mid, user.accessToken);
+
+    console.log(`已使用用户 ${user.name}(${user.mid}) 的cookie创建client`, {
+      ...user.cookie,
+      ...ticketCookie,
+    });
     return client;
   } else {
     log.error("用户不存在", mid);
@@ -132,12 +168,12 @@ function getUserName(uid?: number): string {
 }
 
 export async function getRoomInfo(room_id: number, uid?: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.live.getRoomInfo(room_id);
 }
 
 export async function getSliceList(liveUid: number) {
-  const client = createClient();
+  const client = await createClient();
   return client.live.getSliceList({
     live_uid: liveUid,
     time_range: 3,
@@ -152,7 +188,7 @@ export async function getSliceStream(params: {
   end_time: number;
   live_uid: number;
 }) {
-  const client = createClient();
+  const client = await createClient();
   return client.live.getSliceStream(params);
 }
 
@@ -160,17 +196,17 @@ export async function getArchives(
   params?: Parameters<ClientInstance["platform"]["getArchives"]>[0],
   uid?: number,
 ) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.getArchives(params);
 }
 
 async function checkTag(tag: string, uid: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.checkTag(tag);
 }
 
 async function searchTopic(keyword: string, uid: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.searchTopic({
     page_size: 20,
     offset: 0,
@@ -179,12 +215,12 @@ async function searchTopic(keyword: string, uid: number) {
 }
 
 async function getUserInfo(uid: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.user.getUserInfo(uid);
 }
 
 async function getMyInfo(uid: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.user.getMyInfo();
 }
 
@@ -195,12 +231,12 @@ function login() {
 }
 
 async function getArchiveDetail(bvid: string, uid?: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.video.detail({ bvid });
 }
 
 async function getPlayUrl(bvid: string, cid: number, uid?: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.video.playurl({ bvid, cid, fnval: 16 | 4048, fourk: 1 });
 }
 
@@ -249,7 +285,7 @@ async function download(
   if ((await fs.pathExists(options.output)) && !options.override)
     throw new Error(`${options.output}已存在`);
 
-  const client = createClient(uid);
+  const client = await createClient(uid);
   const { ffmpegPath } = getBinPath();
   const tmpPath = getTempPath();
   const command = await client.video.dashDownload(
@@ -410,7 +446,7 @@ export function formatOptions(options: BiliupConfig, coverDir: string | undefine
  * 合集列表
  */
 async function getSeasonList(uid: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.getSeasonList({
     pn: 1,
     ps: 100,
@@ -427,7 +463,7 @@ export async function addMediaApi(
 ) {
   const globalConfig = container.resolve("globalConfig");
   const mediaOptions = formatOptions(options, path.join(globalConfig.userDataPath, "cover"));
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.addMediaWebApiV3(video, mediaOptions);
 }
 
@@ -447,7 +483,7 @@ export async function editMediaApi(
 
   // const globalConfig = container.resolve("globalConfig");
   // const mediaOptions = formatOptions(options, path.join(globalConfig.userDataPath, "cover"));
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.editMediaWebApi(video, { aid, ...mediaOptions }, "append");
 }
 
@@ -520,7 +556,7 @@ async function biliMediaAction(
     // 评论
     if (options.comment) {
       try {
-        const client = createClient(options.uid);
+        const client = await createClient(options.uid);
         const res = await client.reply.add({
           oid: options.aid,
           type: 1,
@@ -783,7 +819,7 @@ async function addMedia(
   if (formattedOptions.title.length > 80) {
     throw new Error("标题不能超过80个字符");
   }
-  const client = createClient(uid);
+  const client = await createClient(uid);
   const userName = getUserName(uid);
 
   const pTask = new BiliAddVideoTask(
@@ -916,7 +952,7 @@ export async function editMedia(
   // 预格式化选项（解析元数据、格式化标题等）
   const { options: formattedOptions, videos } = await preFormatOptions(options, filePath);
 
-  const client = createClient(uid);
+  const client = await createClient(uid);
   const title = videos[0].title;
   const userName = getUserName(uid);
 
@@ -998,7 +1034,7 @@ export async function editMedia(
 /**
  * 为稿件任务添加额外的视频任务
  */
-export function addExtraVideoTask(pTaskId: string, filePath: string, partName: string) {
+export async function addExtraVideoTask(pTaskId: string, filePath: string, partName: string) {
   const pTask = taskQueue.queryTask(pTaskId) as BiliAddVideoTask;
   if (!pTask) {
     throw new Error("任务不存在");
@@ -1012,7 +1048,7 @@ export function addExtraVideoTask(pTaskId: string, filePath: string, partName: s
     path: filePath,
     title: partName,
   };
-  const client = createClient(pTask.uid);
+  const client = await createClient(pTask.uid);
   const uploader = new WebVideoUploader(part, client.auth, formatMediaOptions(uploadOptions));
 
   const task = new BiliPartVideoTask(
@@ -1059,7 +1095,7 @@ async function queryVideoStatus(taskId: string) {
   if (task.type !== "bili") {
     throw new Error("不支持的任务类型");
   }
-  const client = createClient(task.uid);
+  const client = await createClient(task.uid);
   const res = await client.platform.getArchive({ aid: Number(task.output) });
   return {
     state: res.archive.state,
@@ -1093,7 +1129,7 @@ async function getSessionId(
   season_price: number;
   is_opened: number;
 }> {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.getSessionId(aid);
 }
 
@@ -1101,7 +1137,7 @@ async function getSessionId(
  * 获取创作中心的稿件详情
  */
 async function getPlatformArchiveDetail(aid: number, uid: number) {
-  const client = createClient(uid);
+  const client = await createClient(uid);
   return client.platform.getArchive({ aid });
 }
 
