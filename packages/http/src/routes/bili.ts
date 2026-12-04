@@ -2,7 +2,8 @@
 import { omit } from "lodash-es";
 
 import { biliApi, validateBiliupConfig } from "@biliLive-tools/shared/task/bili.js";
-import { WebQrcodeLogin } from "@biliLive-tools/shared/biliLogin.js";
+import { WebQrcodeLogin } from "@renmu/bili-api";
+import { parseWebLogin } from "@biliLive-tools/shared/biliLogin.js";
 import {
   formatTitle,
   formatSeasonTitle,
@@ -168,15 +169,16 @@ router.post("/login", async (ctx) => {
     failReason: "",
   };
   web.on("error", (error) => {
-    loginObj[id].failReason = error.message;
+    loginObj[id].failReason = error.data?.message || error.message || "扫码登录失败";
     loginObj[id].status = "error";
   });
-  web.on("scan", (message) => {
-    loginObj[id].res = message;
+  web.on("scan", (response) => {
+    loginObj[id].res = response.data.code === 86090 ? "已扫码，请在手机上确认" : "等待扫码";
     loginObj[id].status = "scan";
   });
-  web.on("completed", async (user) => {
+  web.on("completed", async (response) => {
     try {
+      const user = parseWebLogin(response);
       await biliApi.addWebUser(user);
       loginObj[id].uid = user.mid;
       loginObj[id].status = "completed";

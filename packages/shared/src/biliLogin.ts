@@ -1,12 +1,31 @@
-import axios from "axios";
-import { TypedEmitter } from "tiny-typed-emitter";
 import type { BiliUser } from "@biliLive-tools/types";
 
-const passport = "https://passport.bilibili.com/x/passport-login/web/qrcode";
-const headers = {
-  "User-Agent": "Mozilla/5.0",
-  Referer: "https://www.bilibili.com/",
-};
+/** 将 biliAPI completed 事件的数据转换为项目账号，秒级有效期转为毫秒。 */
+export function parseWebLogin<
+  T extends {
+    DedeUserID: string;
+    SESSDATA: string;
+    bili_jct: string;
+    expires?: string;
+    refresh_token?: string;
+  },
+>(data: T): BiliUser {
+  const { expires, refresh_token, ...cookie } = data;
+  const mid = Number(cookie.DedeUserID);
+  if (!Number.isSafeInteger(mid) || mid <= 0 || !cookie.SESSDATA || !cookie.bili_jct) {
+    throw new Error("扫码登录未返回完整 Cookie，请重新扫码");
+  }
+  const expiresInSeconds = Number(expires);
+  return {
+    mid,
+    cookie,
+    expires:
+      Number.isFinite(expiresInSeconds) && expiresInSeconds > 0 ? expiresInSeconds * 1000 : 0,
+    rawAuth: JSON.stringify(data),
+    refreshToken: refresh_token,
+    platform: "Web",
+  };
+}
 
 /** 解析浏览器 Cookie 请求头，不解码或截断 Cookie 值。 */
 export function parseBiliCookie(value: string): BiliUser["cookie"] {
@@ -36,48 +55,6 @@ export function parseBiliCookie(value: string): BiliUser["cookie"] {
   return cookie as BiliUser["cookie"];
 }
 
-/** Web 登录不返回 access_token；Cookie 的值保持原始编码。 */
-export function parseWebLogin(
-  data: { url: string; refresh_token?: string },
-  setCookies: string[] = [],
-): BiliUser {
-  const cookie: Record<string, string> = {};
-  const params = new URL(data.url).searchParams;
-  for (const name of ["SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"]) {
-    const value = params.get(name);
-    if (value) cookie[name] = value;
-  }
-  let expires = 0;
-  for (const header of setCookies) {
-    const [pair, ...attributes] = header.split(";");
-    const separator = pair.indexOf("=");
-    if (separator < 1) continue;
-    const name = pair.slice(0, separator).trim();
-    cookie[name] = pair.slice(separator + 1).trim();
-    if (name === "SESSDATA") {
-      const expiry = attributes.find((item) => /^\s*expires=/i.test(item));
-      const maxAge = attributes.find((item) => /^\s*max-age=/i.test(item));
-      if (expiry) expires = Date.parse(expiry.slice(expiry.indexOf("=") + 1)) || 0;
-      if (maxAge) {
-        const seconds = Number(maxAge.slice(maxAge.indexOf("=") + 1));
-        if (Number.isFinite(seconds)) expires = Date.now() + seconds * 1000;
-      }
-    }
-  }
-  const mid = Number(cookie.DedeUserID);
-  if (!Number.isSafeInteger(mid) || mid <= 0 || !cookie.SESSDATA || !cookie.bili_jct) {
-    throw new Error("扫码登录未返回完整 Cookie，请重新扫码");
-  }
-  return {
-    mid,
-    cookie: cookie as BiliUser["cookie"],
-    expires,
-    rawAuth: JSON.stringify(data),
-    refreshToken: data.refresh_token,
-    platform: "Web",
-  };
-}
-
 export function isBiliUser(value: unknown): value is BiliUser {
   if (!value || typeof value !== "object") return false;
   const user = value as BiliUser;
@@ -96,65 +73,4 @@ export function isBiliUser(value: unknown): value is BiliUser {
         typeof user.refreshToken === "string" &&
         !!user.refreshToken))
   );
-}
-
-/** 串行轮询，取消后丢弃在途响应，避免扫码完成后仍保存账号。 */
-export class WebQrcodeLogin extends TypedEmitter<{
-  scan: (message: string) => void;
-  completed: (user: BiliUser) => void;
-  error: (error: Error) => void;
-}> {
-  private controller = new AbortController();
-  private timer?: ReturnType<typeof setTimeout>;
-  private deadline = 0;
-
-  async login(): Promise<string> {
-    const { data: response } = await axios.get(`${passport}/generate`, {
-      headers,
-      timeout: 15000,
-      signal: this.controller.signal,
-    });
-    if (response.code !== 0 || !response.data?.qrcode_key || !response.data?.url) {
-      throw new Error(response.message || "获取登录二维码失败");
-    }
-    this.deadline = Date.now() + 180000;
-    this.timer = setTimeout(() => void this.poll(response.data.qrcode_key), 2000);
-    return response.data.url;
-  }
-
-  private async poll(key: string) {
-    try {
-      if (Date.now() >= this.deadline) throw new Error("二维码已失效，请重新登录");
-      const { data: response, headers: responseHeaders } = await axios.get(`${passport}/poll`, {
-        params: { qrcode_key: key },
-        headers,
-        timeout: 15000,
-        signal: this.controller.signal,
-      });
-      if (this.controller.signal.aborted) return;
-      if (response.code !== 0 || !response.data) {
-        throw new Error(response.message || "查询扫码状态失败");
-      }
-      const data = response.data;
-      if (data.code === 0) {
-        this.emit("completed", parseWebLogin(data, responseHeaders["set-cookie"]));
-        return;
-      }
-      if (data.code !== 86101 && data.code !== 86090) {
-        throw new Error(data.message || "二维码已失效，请重新登录");
-      }
-      this.emit("scan", data.code === 86090 ? "已扫码，请在手机上确认" : "等待扫码");
-      this.timer = setTimeout(() => void this.poll(key), 2000);
-    } catch (error) {
-      if (!this.controller.signal.aborted) {
-        // 不把包含请求配置、响应头的 axios 错误传给日志或前端。
-        this.emit("error", new Error(error instanceof Error ? error.message : "扫码登录失败"));
-      }
-    }
-  }
-
-  interrupt() {
-    this.controller.abort();
-    clearTimeout(this.timer);
-  }
 }

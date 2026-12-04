@@ -64,15 +64,20 @@ router.post("/get_cookie", async (ctx) => {
   }
 
   try {
-    const data = await biliService.getBuvidConf();
-    const buvid = data.data.b_3;
-
     const obj = biliService.getCookie(uid);
     const cookie = Object.entries(obj)
       .map(([key, value]) => {
         return `${key}=${value}`;
       })
       .join("; ");
+    if (obj.buvid3) {
+      ctx.body = cookie;
+      return;
+    }
+
+    const data = await biliService.getBuvidConf();
+    const buvid = data.data.b_3;
+
     ctx.body = `${cookie}; buvid3=${buvid}`;
   } catch (error) {
     ctx.status = 500;

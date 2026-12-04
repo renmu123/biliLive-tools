@@ -8,7 +8,9 @@ import type { BiliUser } from "@biliLive-tools/types";
 
 const webUser = (): BiliUser => ({
   ...parseWebLogin({
-    url: "https://www.bilibili.com/?DedeUserID=123&SESSDATA=session&bili_jct=csrf",
+    DedeUserID: "123",
+    SESSDATA: "session",
+    bili_jct: "csrf",
   }),
   expires: Date.now() + 86400000,
 });

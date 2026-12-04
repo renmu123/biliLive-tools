@@ -2,8 +2,8 @@
 import fs from "fs-extra";
 import axios from "axios";
 
-import { Client, TvQrcodeLogin, WebVideoUploader, utils } from "@renmu/bili-api";
-import { parseBiliCookie, WebQrcodeLogin } from "../biliLogin.js";
+import { Client, TvQrcodeLogin, WebQrcodeLogin, WebVideoUploader, utils } from "@renmu/bili-api";
+import { parseBiliCookie } from "../biliLogin.js";
 import M3U8Downloader from "@renmu/m3u8-downloader";
 import { appConfig } from "../config.js";
 import { container } from "../index.js";
@@ -190,7 +190,7 @@ async function getMyInfo(uid: number) {
 
 function login() {
   const web = new WebQrcodeLogin();
-  web.on("error", (error) => log.warn(error.message));
+  web.on("error", (error) => log.warn(error.data?.message || error.message || "扫码登录失败"));
   return web.login();
 }
 
