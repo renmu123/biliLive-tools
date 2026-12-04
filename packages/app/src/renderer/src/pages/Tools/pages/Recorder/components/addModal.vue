@@ -955,6 +955,17 @@ const xhsRedId = computed({
 
 const confirmDialog = useConfirm();
 const confirm = async () => {
+  // 输入框已有链接但 channelId 尚未填充(解析进行中/刚输入未完成)：
+  // 先等待进行中的解析完成(最多 10s)，仍未填充则主动触发一次，避免误报"链接无效"
+  if (!config.value.channelId && channelIdUrl.value) {
+    const start = Date.now();
+    while (channelIdResolving.value && Date.now() - start < 10000) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!config.value.channelId) {
+      await onChannelIdInputEnd();
+    }
+  }
   if (!config.value.channelId) {
     notice.error({
       title: "请输入正确的房间链接",

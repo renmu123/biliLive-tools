@@ -6,7 +6,8 @@ import { PlatformParser } from "../types.js";
 import type { RequestOptions, LiveInfo, SourceInfo, StreamInfo } from "../types.js";
 import { ParseError } from "../errors.js";
 import { HttpClient } from "../http.js";
-import { getRoomInit, getRoomBaseInfo, getStatusInfoByUIDs, getRoomPlayInfo } from "./api.js";
+import { getRoomInit, getRoomPlayInfo, getMasterInfo } from "./api.js";
+import { getRoomBaseInfoList } from "./room-status.js";
 
 export class BilibiliParser extends PlatformParser<number> {
   readonly platform = "bilibili";
@@ -40,50 +41,39 @@ export class BilibiliParser extends PlatformParser<number> {
       // 获取房间初始信息
       const roomInit = await getRoomInit(this.httpClient, roomIdNum);
 
-      // 获取详细状态信息
-      const statusInfo = await getStatusInfoByUIDs(this.httpClient, [roomInit.uid]);
-      const status = statusInfo[roomInit.uid];
+      // 获取详细状态信息：走 getRoomBaseInfo 批量接口(原 get_status_info_by_uids
+      // 已被 IP 风控)，字段差异由防腐层适配；批量失败退避后降级 room_init 单查
+      const statusList = await getRoomBaseInfoList(this.httpClient, [roomIdNum]);
+      const status = statusList[roomIdNum];
 
-      if (status) {
-        const liveStartTime = new Date(status.live_time * 1000);
-        return {
-          platform: this.platform,
-          roomId,
-          living: roomInit.live_status === 1 && !roomInit.encrypted,
-          title: status.title,
-          owner: status.uname,
-          avatar: status.face,
-          cover: status.cover_from_user,
-          liveStartTime,
-          area: "",
-          // 平台特定字段
-          // uid: roomInit.uid,
-          // shortId: roomInit.short_id,
-          // online: status.online,
-        };
-      } else {
-        // 如果获取不到状态信息，尝试使用 getRoomBaseInfo
-        const baseInfo = await getRoomBaseInfo(this.httpClient, roomIdNum);
-        const roomData = baseInfo[roomIdNum];
+      const liveStartTime = new Date((status?.live_time ?? 0) * 1000);
 
-        const liveStartTime = new Date(roomData.live_time);
-        return {
-          platform: this.platform,
-          roomId,
-          living: roomInit.live_status === 1 && !roomInit.encrypted,
-          title: roomData.title,
-          owner: roomData.uname,
-          avatar: "",
-          cover: roomData.cover || roomData.keyframe,
-          liveStartTime,
-          area: "",
-          // 平台特定字段
-          // uid: roomInit.uid,
-          // shortId: roomInit.short_id,
-          // areaName: roomData.area_name,
-          // areaId: roomData.area_id,
-        };
+      // getRoomBaseInfo 无 face(头像)字段：解析路径(非轮询热路径)用 getMasterInfo 按 uid 补齐，
+      // 失败不阻塞解析
+      let avatar = "";
+      try {
+        if (roomInit.uid) {
+          const master = await getMasterInfo(this.httpClient, roomInit.uid);
+          avatar = master?.info?.face ?? "";
+        }
+      } catch {
+        // 头像获取失败按空处理
       }
+
+      return {
+        platform: this.platform,
+        roomId,
+        living: roomInit.live_status === 1 && !roomInit.encrypted,
+        title: status?.title ?? "",
+        owner: status?.uname ?? "",
+        avatar,
+        cover: status?.cover_from_user ?? "",
+        liveStartTime,
+        area: "",
+        // 平台特定字段
+        // uid: roomInit.uid,
+        // shortId: roomInit.short_id,
+      };
     } catch (error) {
       throw new ParseError(`获取直播间信息失败: ${(error as Error).message}`, this.platform);
     }
