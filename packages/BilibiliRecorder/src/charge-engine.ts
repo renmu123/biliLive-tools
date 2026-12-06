@@ -25,7 +25,7 @@ import {
   type WbiKeys,
 } from "./bilibili_api.js";
 import { assertStreamUrlSafe } from "./safe-url.js";
-import { genSPC, parseCKC } from "./drm/bili-drm.js";
+import { fetchContentKey, KEY_RETRY_COUNT } from "./charge-license.js";
 import { ensureFolderExist } from "./utils.js";
 import type { VideoFileCreatedPayload } from "@bililive-tools/manager";
 
@@ -39,11 +39,6 @@ const RETRY_MAX_INTERVAL_MS = 10_000;
 const SEGMENT_FETCH_TIMEOUT_MS = 10_000;
 /** m3u8 轮询请求超时 */
 const PLAYLIST_FETCH_TIMEOUT_MS = 10_000;
-/** license 密钥协商请求超时（服务端往返较慢） */
-const LICENSE_FETCH_TIMEOUT_MS = 15_000;
-/** 密钥协商瞬时失败独立重试次数（KID 轮换时边界分片不可复得，值得多试） */
-const KEY_RETRY_COUNT = 3;
-const KEY_RETRY_INTERVAL_MS = 1_000;
 /**
  * 停滞判定：连续无新分片的轮询周期数达到该值即视为流停滞（疑似下播）。
  * 固定周期数方案：30 × 2.2s ≈ 66s，落在 60s 量级；相比按 targetDuration 折算
@@ -57,7 +52,7 @@ const MAX_CONSECUTIVE_DECRYPT_ERRORS = 3;
 class DecryptFatalError extends Error {}
 
 /** 生成随机会话包装密钥（16 字符 hex，与官方 SDK 客户端行为一致）。 */
-function randomAesKeyHex(): string {
+export function randomAesKeyHex(): string {
   return Array.from(crypto.randomBytes(8))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
@@ -112,7 +107,8 @@ interface M3u8Info {
   segments: string[];
 }
 
-function parseM3u8(text: string): M3u8Info {
+/** 解析充电 HLS 播放列表（录制/观看两条链路共用） */
+export function parseM3u8(text: string): M3u8Info {
   let targetDuration = 2;
   let mapUri: string | undefined;
   const segments: string[] = [];
@@ -401,63 +397,32 @@ export class ChargeDownloader extends EventEmitter {
   }
 
   /**
-   * 密钥协商（含独立重试）：KID 轮换瞬间 license 服务偶发失败会导致整轮分片循环
-   * 被跳过、滑窗分片永久丢失，这里做短退避独立重试，不消耗外层轮询的错误预算；
-   * 重试耗尽仍失败才抛给外层按既有错误处理。
+   * 密钥协商：重试逻辑在 charge-license.fetchContentKey 内(独立重试，不消耗
+   * 外层轮询的错误预算；KID 轮换瞬间边界分片不可复得，值得多试)。
    */
   private async obtainKey(kidHex: string): Promise<void> {
-    let lastError: unknown = null;
-    for (let attempt = 1; attempt <= KEY_RETRY_COUNT; attempt += 1) {
-      try {
-        await this.requestKey(kidHex);
-        return;
-      } catch (e) {
-        lastError = e;
-        this.debug(
-          "error",
-          `充电直播密钥获取失败(第${attempt}/${KEY_RETRY_COUNT}次): ${e instanceof Error ? e.message : String(e)}`,
-        );
-        if (attempt < KEY_RETRY_COUNT) {
-          await sleep(KEY_RETRY_INTERVAL_MS * attempt);
-        }
-      }
-    }
-    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+    await this.requestKey(kidHex);
   }
 
   private async requestKey(kidHex: string): Promise<void> {
     if (!this.certPem) throw new Error("缺少 BiliDRM 证书，无法取密钥");
-    const aesKeyHex = randomAesKeyHex();
-    const spc = await genSPC(kidHex, aesKeyHex, this.certPem);
-    if (spc.osStatus !== 0 || !spc.spc) {
-      throw new Error(`BiliDRM GenSPC 失败 osStatus=${spc.osStatus}`);
-    }
     if (!this.licenseUrl) throw new Error("缺少 license URL");
-    assertStreamUrlSafe(this.licenseUrl);
-    const res = await fetch(this.licenseUrl, {
-      method: "POST",
-      headers: {
-        ...this.streamHeaders(),
-        Origin: "https://live.bilibili.com",
-        "Content-Type": "text/json",
+    const keyHex = await fetchContentKey({
+      kid: kidHex,
+      aesKeyHex: randomAesKeyHex(),
+      licenseUrl: this.licenseUrl,
+      certificatePem: this.certPem,
+      cookie: this.cookie,
+      headers: this.streamHeaders(),
+      onRetry: (attempt, e) => {
+        this.debug(
+          "error",
+          `充电直播密钥获取失败(第${attempt}/${KEY_RETRY_COUNT}次): ${e instanceof Error ? e.message : String(e)}`,
+        );
       },
-      body: JSON.stringify({ spc: spc.spc, stream_type: "live" }),
-      signal: AbortSignal.timeout(LICENSE_FETCH_TIMEOUT_MS),
     });
-    const lic = (await res.json().catch(() => null)) as {
-      status?: number;
-      ckc?: string;
-      message?: string;
-    } | null;
-    if (!lic || lic.status !== 200 || !lic.ckc) {
-      throw new Error(`license 响应异常: ${JSON.stringify(lic)?.slice(0, 150)}`);
-    }
-    const ckc = parseCKC(Buffer.from(lic.ckc, "base64"), aesKeyHex);
-    if (!ckc.key) {
-      throw new Error(`BiliDRM ParseCKC 未得到内容密钥 osStatus=${ckc.osStatus}`);
-    }
     this.currentKid = kidHex;
-    this.currentKeyHex = Buffer.from(ckc.key, "base64").toString("hex");
+    this.currentKeyHex = keyHex;
     this.debug("common", `充电直播密钥获取成功 KID=${kidHex.slice(0, 8)}…`);
   }
 

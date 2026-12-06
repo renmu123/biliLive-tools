@@ -56,6 +56,8 @@ export interface RecorderCreateOpts<E extends AnyObject = UnknownObject> {
   useM3U8Proxy?: boolean;
   /**B站m3u8代理url */
   m3u8ProxyUrl?: string;
+  /** B站充电专属直播观看代理url(含鉴权query，指向本地解密HLS播放列表基址) */
+  chargeHlsProxyUrl?: string;
   /** B站自定义Host，用于替换直播流链接中的host */
   customHost?: string;
   /** 流格式 */
@@ -127,7 +129,7 @@ export type SerializedRecorder<E extends AnyObject> = PickRequired<RecorderCreat
     // | "recordHandle"
   >;
 
-/** 录制状态，idle: 空闲中，recording: 录制中，stopping-record: 停止录制中，check-error: 检查错误，title-blocked: 标题黑名单，charge-skipped: 充电直播(DRM加密)已跳过 */
+/** 录制状态，idle: 空闲中，recording: 录制中，stopping-record: 停止录制中，check-error: 检查错误，title-blocked: 标题黑名单，charge-skipped: 特殊直播(付费/权限/未开通充电等)已跳过 */
 export type RecorderState =
   | "idle"
   | "recording"

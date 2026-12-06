@@ -1,7 +1,9 @@
 import path from "node:path";
 
+import type Koa from "koa";
 import Router from "@koa/router";
 import { Client } from "@renmu/bili-api";
+import { proxyRegistry } from "@bililive-tools/bilibili-recorder/charge-playback.js";
 
 import { handler, appConfig } from "../index.js";
 import log from "@biliLive-tools/shared/utils/log.js";
@@ -311,6 +313,66 @@ router.get("/bili/stream", async (ctx) => {
     log.error("获取bili直播流内容失败", error);
     ctx.status = 403;
   }
+});
+
+/**
+ * 充电专属直播观看代理端点：播放列表/初始化段/明文媒体段。
+ * 代理实例由观看入口(recorder.getStream)经 getOrCreateProxy 创建，此处只消费；
+ * 未创建(未发起过观看)时返回 404，由播放器端重新请求 stream 接口拉起。
+ * 本组路由注册在鉴权中间件之前(与 /bili/stream 同层)，因解密产物涉及付费内容，
+ * 此处显式校验 query 上的 auth(播放器 URL 已由代理注入 passKey；passKey 未设置时不校验)。
+ */
+const assertChargeAuth = (ctx: Koa.Context): boolean => {
+  const passKey = appConfig.get("passKey");
+  if (!passKey) return true;
+  if (ctx.query.auth === passKey) return true;
+  ctx.status = 403;
+  ctx.body = "Forbidden";
+  return false;
+};
+
+router.get("/bili/charge-hls/:id/index.m3u8", async (ctx) => {
+  if (!assertChargeAuth(ctx)) return;
+  const { id } = ctx.params;
+  const proxy = proxyRegistry.get(id);
+  if (!proxy) {
+    ctx.status = 404;
+    ctx.body = "charge playback proxy not found";
+    return;
+  }
+  try {
+    const playlist = await proxy.getPlaylist();
+    ctx.set("Content-Type", "application/vnd.apple.mpegurl");
+    ctx.body = playlist;
+  } catch (error) {
+    log.error("获取充电直播播放列表失败", error);
+    ctx.status = 503;
+    ctx.body = error instanceof Error ? error.message : String(error);
+  }
+});
+
+router.get("/bili/charge-hls/:id/init/:gen", (ctx) => {
+  if (!assertChargeAuth(ctx)) return;
+  const { id, gen } = ctx.params;
+  const data = proxyRegistry.get(id)?.getInit(Number(gen));
+  if (!data) {
+    ctx.status = 404;
+    return;
+  }
+  ctx.set("Content-Type", "video/mp4");
+  ctx.body = data;
+});
+
+router.get("/bili/charge-hls/:id/seg/:n", (ctx) => {
+  if (!assertChargeAuth(ctx)) return;
+  const { id, n } = ctx.params;
+  const data = proxyRegistry.get(id)?.getSegment(Number(n));
+  if (!data) {
+    ctx.status = 404;
+    return;
+  }
+  ctx.set("Content-Type", "video/mp4");
+  ctx.body = data;
 });
 
 export default router;

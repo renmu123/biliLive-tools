@@ -583,7 +583,7 @@ export interface Recorder {
   segmentOnTitleChange?: boolean;
   /** 开播推送 */
   liveStartNotification?: boolean;
-  /** 充电直播(付费/DRM 加密直播)检测推送 */
+  /** 检测到不可自动录制的特殊直播(付费 DRM、未开通充电专属等)时推送，充电专属直播附开通引导 */
   chargeLiveNotification?: boolean;
   /** 录制结束通知 */
   liveEndNotification?: boolean;

@@ -133,14 +133,17 @@ async function sendChargeLiveNotification(
     notifyType = globalConfig?.notification?.taskNotificationType["chargeLive"];
   }
 
-  // 充电专属未开通时给开通引导(购买入口)
-  const chargeHint =
-    recorder?.liveInfo?.liveType === "charge"
-      ? recorder.liveInfo.chargeLink
-        ? `\n开通入口：${recorder.liveInfo.chargeLink}`
-        : "\n需在直播间开通充电专属观看后再录制"
-      : "";
-  const desp = `标题：${recorder?.liveInfo?.title}\n该直播为${typeDesc}，无法自动录制${chargeHint}`;
+  // 充电专属未开通时给开通引导(购买入口)；与 paid 等永久不可录类型区分措辞：
+  // charge 为暂时态(开通后即可自动录制)，其余类型才用「无法自动录制」
+  const isCharge = recorder?.liveInfo?.liveType === "charge";
+  const chargeHint = isCharge
+    ? recorder.liveInfo.chargeLink
+      ? `\n开通入口：${recorder.liveInfo.chargeLink}`
+      : "\n需在直播间开通充电专属观看后再录制"
+    : "";
+  const desp = isCharge
+    ? `标题：${recorder?.liveInfo?.title}\n该直播为${typeDesc}，本次已跳过录制，开通充电专属后将自动录制${chargeHint}`
+    : `标题：${recorder?.liveInfo?.title}\n该直播为${typeDesc}，无法自动录制${chargeHint}`;
   if (notifyType === "system") {
     const event = await sendBySystem(title, `${desp}\n点击打开直播间`);
     // @ts-ignore
@@ -756,6 +759,7 @@ export async function createRecorderManager(appConfig: AppConfig) {
       manager.addRecorder({
         ...recorder,
         m3u8ProxyUrl: `http://127.0.0.1:${config.port}/bili/stream`,
+        chargeHlsProxyUrl: `http://127.0.0.1:${config.port}/bili/charge-hls?auth=${config.passKey}`,
       });
     } catch (error) {
       logger.error("Add recorder error", { recorder, error });
@@ -803,6 +807,7 @@ export async function createRecorderManager(appConfig: AppConfig) {
       const recoder = manager.addRecorder({
         ...data,
         m3u8ProxyUrl: `http://127.0.0.1:${config.port}/bili/stream`,
+        chargeHlsProxyUrl: `http://127.0.0.1:${config.port}/bili/charge-hls?auth=${config.passKey}`,
       });
 
       if (!data.disableAutoCheck) {

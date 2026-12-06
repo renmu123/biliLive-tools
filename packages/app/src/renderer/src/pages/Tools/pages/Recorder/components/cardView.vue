@@ -159,7 +159,7 @@ const stateMap = {
   "check-error": "检查错误",
   "stopping-record": "停止中",
   "title-blocked": "标题屏蔽",
-  "charge-skipped": "无法录制",
+  "charge-skipped": "已跳过(特殊直播)",
 };
 </script>
 

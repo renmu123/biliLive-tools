@@ -279,7 +279,7 @@
         style="width: 200px"
       />
     </n-form-item>
-    <n-form-item label="付费直播通知">
+    <n-form-item label="付费/充电直播通知">
       <n-select
         v-model:value="config.notification.taskNotificationType.chargeLive"
         :options="typeOptions"

@@ -273,7 +273,7 @@ const statusOptions = ref([
     value: "title-blocked",
   },
   {
-    label: "无法录制",
+    label: "特殊直播跳过",
     value: "charge-skipped",
   },
 ]);

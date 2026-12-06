@@ -144,7 +144,7 @@ function getStateTimelineText(state: RecorderState, msg?: string) {
     "stopping-record": "停止录制中",
     "check-error": "检查失败",
     "title-blocked": "标题命中过滤规则",
-    "charge-skipped": "特殊直播(付费/权限/加密)，无法录制，已跳过",
+    "charge-skipped": "特殊直播(付费/权限/未开通充电等)，已跳过录制",
   };
 
   return stateTextMap[state];
@@ -188,7 +188,7 @@ export interface RecorderManager<
     };
     RecorderProgress: { recorder: SerializedRecorder<E>; progress: Progress };
     RecoderLiveStart: { recorder: Recorder<E> };
-    // 检测到充电直播(付费/DRM 加密直播)
+    // 检测到不可录制的特殊直播(付费 DRM/未开通充电/权限/密码房等)
     RecoderChargeLive: { recorder: Recorder<E> };
 
     RecordStop: { recorder: SerializedRecorder<E>; recordHandle: RecordHandle; reason?: string };
@@ -378,7 +378,7 @@ export function createRecorderManager<
   // 用于是否触发LiveStart事件，不要重复触发
   const liveStartObj: Record<string, boolean> = {};
 
-  // 用于是否触发ChargeLive(充电直播)事件，按场次去重，不要每个检查周期重复触发
+  // 用于是否触发ChargeLive(不可录制特殊直播)事件，按场次去重，不要每个检查周期重复触发
   const chargeLiveObj: Record<string, boolean> = {};
 
   // 用于记录触发重试直播场次的次数

@@ -41,7 +41,8 @@ type WbiKeys = Awaited<ReturnType<typeof getWbiKeys>>;
 let wbiKeysCache: { keys: WbiKeys; fetchedAt: number } | null = null;
 const WBI_KEYS_TTL_MS = 3600_000;
 
-async function getWbiKeysCached(cookie?: string): Promise<WbiKeys> {
+/** WBI 密钥缓存获取（录制/充电探测/观看代理共用；nav 密钥轮换频率低，TTL 1h） */
+export async function getWbiKeysCached(cookie?: string): Promise<WbiKeys> {
   if (wbiKeysCache && Date.now() - wbiKeysCache.fetchedAt < WBI_KEYS_TTL_MS) {
     return wbiKeysCache.keys;
   }
@@ -138,7 +139,7 @@ export type BiliLiveType =
 const LIVE_TYPE_DESC: Record<BiliLiveType, string> = {
   normal: "普通直播",
   paid: "付费直播(DRM 加密)",
-  charge: "充电专属直播(需开通)",
+  charge: "充电专属直播",
   guard: "大航海/舰长专属直播，无观看权限",
   password: "密码加密直播",
   banned: "直播间已被封禁",
@@ -181,7 +182,8 @@ export interface RoomFacts {
 
 /**
  * 房间可录性判定(纯函数，对齐 B站 web 前端口径)。
- * 不变式：canRecord=true ⇔ liveType==="normal" 且 living。
+ * 本函数内不变式：canRecord=true ⇔ liveType==="normal" 且 living。
+ * (getInfo 层例外：充电专属房按 WBI 取流探测放宽 canRecord，见下方 charge 分支)
  * 优先级：!living > 封禁 > 隐藏 > 密码门(encrypted && !pwd_verified) >
  *   取流异常放行 > DRM付费(203 或 codec.drm) > 无流权限受限 > 普通可录。
  * 已验证密码的加密房(pwd_verified)放行，继续按流判定。

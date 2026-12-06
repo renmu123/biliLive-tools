@@ -12,6 +12,7 @@ import {
 
 import { getInfo, getStream, getLiveStatus, getStrictStream } from "./stream.js";
 import { ChargeDownloader } from "./charge-engine.js";
+import { getOrCreateProxy } from "./charge-playback.js";
 import DanmaClient from "./danma.js";
 
 import type {
@@ -44,6 +45,7 @@ function createRecorder(opts: RecorderCreateOpts): Recorder {
     customHost: opts.customHost,
     useServerTimestamp: opts.useServerTimestamp ?? true,
     m3u8ProxyUrl: opts.m3u8ProxyUrl,
+    chargeHlsProxyUrl: opts.chargeHlsProxyUrl,
     formatName: opts.formatName ?? "auto",
     codecName: opts.codecName ?? "auto",
     recorderType: opts.recorderType ?? "ffmpeg",
@@ -65,6 +67,33 @@ function createRecorder(opts: RecorderCreateOpts): Recorder {
       };
     },
     async getStream(opts: { formatName?: FormatName } = {}) {
+      // 充电专属直播：普通取流接口返回空流，识别后分流到本地解密观看代理
+      // (观看是低频用户动作，多一次 getInfo 探测可接受，WBI 密钥已缓存)
+      const info = await getInfo(this.channelId, { cookie: this.auth });
+      if (info.liveType === "charge") {
+        if (!info.canRecord) {
+          throw new Error(
+            `充电专属直播：需开通充电后观看${info.chargeLink ? "，开通入口: " + info.chargeLink : ""}`,
+          );
+        }
+        if (!this.chargeHlsProxyUrl) {
+          throw new Error("充电专属直播观看代理未配置(chargeHlsProxyUrl)");
+        }
+        const proxy = getOrCreateProxy(this.id, {
+          recorderId: this.id,
+          roomId: info.roomId,
+          cookie: this.auth,
+          ffmpegPath: getFFMPEGPath(),
+          debugLevel: this.debugLevel ?? "none",
+          proxyBaseUrl: this.chargeHlsProxyUrl,
+        });
+        await proxy.start();
+        return {
+          name: "充电直播(本地解密)",
+          source: "charge-proxy",
+          url: proxy.playlistUrl,
+        };
+      }
       const res = await getStream({
         channelId: this.channelId,
         quality: this.quality,
@@ -301,7 +330,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
         : "需开通充电专属观看，请在直播间页打开通充入口";
       this.emit("DebugLog", {
         type: "error",
-        text: `检测到${liveInfo.liveTypeDesc}(room ${roomId})，无法录制，已跳过：${title}，${suffix}`,
+        text: `检测到${liveInfo.liveTypeDesc}(room ${roomId})，暂无法录制(未开通充电专属)，已跳过：${title}，${suffix}`,
       });
       // 通知上层：检测到无法录制的特殊直播(供推送通知使用，由 manager 按场次去重)
       this.emit("ChargeLive", { channelId: this.channelId });

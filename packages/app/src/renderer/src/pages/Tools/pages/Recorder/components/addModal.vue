@@ -723,8 +723,8 @@
             <n-form-item v-if="!config.disableAutoCheck && config.providerId === 'Bilibili'">
               <template #label>
                 <Tip
-                  text="付费直播推送"
-                  tip="检测到付费直播(DRM 加密直播)时推送通知。此类直播为 DRM 加密，无法自动录制，仅作提醒。"
+                  text="付费/充电直播推送"
+                  tip="检测到不可自动录制的直播(付费 DRM、未开通的充电专属等)时推送通知；充电专属直播会附开通引导，开通后即可自动录制。"
                 ></Tip>
               </template>
               <n-switch v-model:value="config.chargeLiveNotification" />
