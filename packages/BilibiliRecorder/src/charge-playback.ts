@@ -461,6 +461,10 @@ export class ChargePlaybackProxy {
           tmpIn,
           "-c",
           "copy",
+          // 单分片输入时 ffmpeg 默认会合并为普通 moov 结构，必须强制 fragmented
+          // 输出，否则播放列表拿不到 moof 媒体段
+          "-movflags",
+          "empty_moov+default_base_moof",
           "-f",
           "mp4",
           tmpOut,
