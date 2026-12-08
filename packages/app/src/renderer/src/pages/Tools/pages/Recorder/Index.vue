@@ -85,7 +85,10 @@
             <div
               class="section"
               @click="cut(item.id)"
-              v-if="item?.recordHandle?.recorderType === 'bililive'"
+              v-if="
+                item?.recordHandle?.recorderType === 'bililive' ||
+                item?.recordHandle?.recorderType === 'mesio'
+              "
             >
               切割
             </div>
