@@ -1,3 +1,7 @@
+# 1.9.7
+
+- 优化移除B站`getStatusInfoByUIDs`接口
+
 # 1.9.6
 
 - 录制：B站录制获取主播名增加额外fallback

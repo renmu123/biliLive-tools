@@ -75,7 +75,9 @@
         <template #label>
           <span class="inline-flex">
             key
-            <Tip tip="详情请参考官网：https://sct.ftqq.com/"></Tip>
+            <Tip
+              tip="支持 Server酱 Turbo / Server酱³ / Server酱 Max，详情请参考官网：https://sct.ftqq.com/ 或 https://doc.max.ft07.com/"
+            ></Tip>
           </span>
         </template>
         <n-input
