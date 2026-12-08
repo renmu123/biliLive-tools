@@ -87,16 +87,7 @@
         </template>
         <n-switch v-model:value="config.biliUpload.useUploadPartPersistence" />
       </n-form-item>
-      <n-form-item>
-        <template #label>
-          <Tip
-            text="使用必剪api"
-            tip="开启后，投稿使用必剪接口，编辑仍然使用web接口，用于解决部分风控"
-          ></Tip>
-        </template>
-        <n-switch v-model:value="config.biliUpload.useBCutAPI" />
-      </n-form-item>
-      <n-form-item>
+      <n-form-item style="display: none">
         <template #label>
           <Tip
             text="自动更新帐号授权"

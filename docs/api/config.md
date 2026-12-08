@@ -308,7 +308,6 @@
     checkInterval: 600, // 检查间隔 (秒)
     minUploadInterval: 0, // 最小上传间隔 (秒)
     accountAutoCheck: true, // 是否自动检查账号
-    useBCutAPI: false, // 是否使用 B 站 API
     useUploadPartPersistence: true, // 是否上传持久化
   },
 

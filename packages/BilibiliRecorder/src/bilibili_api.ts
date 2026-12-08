@@ -63,6 +63,7 @@ export async function getRoomInfo(roomIdOrShortId: number) {
       description: string;
       title: string;
       user_cover: string;
+      parent_area_name: string;
       live_status: LiveStatus;
       // YYYY-MM-DD HH:mm:ss
       live_time: string;
@@ -100,35 +101,6 @@ export async function getAnchorInRoom(roomId: number) {
     "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room",
     { params: { roomid: roomId } },
   );
-
-  assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
-
-  return res.data.data;
-}
-
-export async function getStatusInfoByUIDs<UID extends number>(userIds: UID[]) {
-  const res = await requester.get<
-    BilibiliResp<
-      Record<
-        UID,
-        {
-          title: string;
-          uname: string;
-          face: string;
-          live_status: LiveStatus;
-          cover_from_user: string;
-          live_time: number;
-          online: number;
-          room_id: number;
-          short_id: number;
-          // 父分区名称
-          area_v2_parent_name: string;
-        }
-      >
-    >
-  >("http://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", {
-    params: { uids: userIds },
-  });
 
   assert(res.data.code === 0, `Unexpected resp, code ${res.data.code}, msg ${res.data.message}`);
 

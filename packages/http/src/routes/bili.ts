@@ -2,7 +2,8 @@
 import { omit } from "lodash-es";
 
 import { biliApi, validateBiliupConfig } from "@biliLive-tools/shared/task/bili.js";
-import { TvQrcodeLogin } from "@renmu/bili-api";
+import { WebQrcodeLogin } from "@renmu/bili-api";
+import { parseWebLogin } from "@biliLive-tools/shared/biliLogin.js";
 import {
   formatTitle,
   formatSeasonTitle,
@@ -10,7 +11,6 @@ import {
   formatDesc,
   uuid,
 } from "@biliLive-tools/shared/utils/index.js";
-import { appConfig } from "../index.js";
 import type { BiliupConfig, PartTitleFormatOptions } from "@biliLive-tools/types";
 
 const router = new Router({
@@ -128,12 +128,6 @@ router.post("/upload", async (ctx) => {
     ctx.status = 400;
     return;
   }
-  if (data.config.staffs && data.config.staffs.length > 0) {
-    if (appConfig?.get("biliUpload")?.useBCutAPI) {
-      throw new Error("联合投稿暂不支持必剪接口");
-    }
-  }
-
   if (data.vid) {
     const task = await biliApi.editMedia(data.vid as number, data.videos, data.config, data.uid, {
       afterUploadDeletAction: data.options?.removeOriginAfterUploadCheck
@@ -158,7 +152,7 @@ router.post("/upload", async (ctx) => {
 // 登录相关
 const loginObj: {
   [id: string]: {
-    client: TvQrcodeLogin;
+    client: WebQrcodeLogin;
     res: string;
     status: "scan" | "completed" | "error";
     failReason: string;
@@ -166,38 +160,49 @@ const loginObj: {
   };
 } = {};
 router.post("/login", async (ctx) => {
-  const tv = new TvQrcodeLogin();
+  const web = new WebQrcodeLogin();
   const id = uuid();
   loginObj[id] = {
-    client: tv,
+    client: web,
     res: "",
     status: "scan",
     failReason: "",
   };
-  tv.on("error", (res) => {
-    console.log("error", res);
-    loginObj[id].res = JSON.stringify(res);
-    loginObj[id].failReason = res.message;
+  web.on("error", (error) => {
+    loginObj[id].failReason = error.data?.message || error.message || "扫码登录失败";
     loginObj[id].status = "error";
   });
-  tv.on("scan", (res) => {
-    console.log("scan", res);
-    loginObj[id].res = JSON.stringify(res);
+  web.on("scan", (response) => {
+    loginObj[id].res = response.data.code === 86090 ? "已扫码，请在手机上确认" : "等待扫码";
     loginObj[id].status = "scan";
   });
-  tv.on("completed", async (res) => {
-    loginObj[id].res = JSON.stringify(res);
+  web.on("completed", async (response) => {
     try {
-      const data = res.data;
-      await biliApi.addUser(data);
-      loginObj[id].uid = data.mid;
+      const user = parseWebLogin(response);
+      await biliApi.addWebUser(user);
+      loginObj[id].uid = user.mid;
       loginObj[id].status = "completed";
     } catch (error) {
       loginObj[id].failReason = error instanceof Error ? error.message : String(error);
       loginObj[id].status = "error";
     }
   });
-  const url = await tv.login();
+  let url: string;
+  try {
+    url = await web.login();
+  } catch (error) {
+    web.interrupt();
+    delete loginObj[id];
+    throw error;
+  }
+  // 浏览器关闭或断网时也释放登录会话。
+  setTimeout(
+    () => {
+      web.interrupt();
+      delete loginObj[id];
+    },
+    10 * 60 * 1000,
+  ).unref();
 
   ctx.body = {
     url,
@@ -218,8 +223,11 @@ router.post("/login/cancel", async (ctx) => {
     ctx.status = 400;
     return;
   }
-  const tv = loginInfo.client;
-  tv.interrupt();
+  loginInfo.client.interrupt();
+  if (loginInfo.status === "scan") {
+    loginInfo.status = "error";
+    loginInfo.failReason = "登录已取消";
+  }
   ctx.body = "success";
 });
 
