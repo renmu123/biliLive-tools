@@ -97,7 +97,11 @@ class MesioCommand extends EventEmitter {
   kill(): void {
     if (this.process) {
       this.process.stdin?.write("q");
-      this.process.stdin?.end();
+    }
+  }
+  cut(): void {
+    if (this.process) {
+      this.process.stdin?.write("s\n");
     }
   }
 }
@@ -262,6 +266,8 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
   }
 
   public cut(): void {
-    throw new Error("Mesio downloader does not support cut operation.");
+    if (this.command) {
+      this.command.cut();
+    }
   }
 }

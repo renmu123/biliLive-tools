@@ -2,17 +2,19 @@
 
 ## 功能
 
-- 文件管理器：支持xml预览
+- 文件管理器：支持xml预览 [#619](https://github.com/renmu123/biliLive-tools/pull/619)
+- B站：使用web登录api替代tv登录凭证，不再支持“使用必剪api”和“自动更新帐号授权”选项 [#632](https://github.com/renmu123/biliLive-tools/pull/632)
+- 播放器：优化播放体验 [#613](https://github.com/renmu123/biliLive-tools/pull/613)、[#614](https://github.com/renmu123/biliLive-tools/pull/614)
+- 录制：观看直播窗口支持弹幕 [#616](https://github.com/renmu123/biliLive-tools/pull/616)
 
 ## 优化
 
-- 播放器：优化播放体验 [#613](https://github.com/renmu123/biliLive-tools/pull/613)、[#614](https://github.com/renmu123/biliLive-tools/pull/614)
 - 任务队列：增加“取消全部”功能
-- 任务队列：创建稿件、编辑稿件任务名称显示上传账号昵称
+- 任务队列：创建稿件、编辑稿件任务名称显示上传账号昵称 [#622](https://github.com/renmu123/biliLive-tools/pull/622)
 - 客户端：新增快捷键`ctrl+w`用于关闭子窗口
-- B站：使用web登录api替代tv登录凭证，不再支持“使用必剪api”和“自动更新帐号授权”选项
+- 切片：大幅优化“快速歌切”的判断 [#634](https://github.com/renmu123/biliLive-tools/pull/634)
 - 录制：优化B站直播状态检查
-- 通知：优化server酱通知渠道
+- 通知：优化server酱通知渠道 [#629](https://github.com/renmu123/biliLive-tools/pull/629)
 
 ## Bug修复
 
@@ -21,8 +23,11 @@
 ## 其他
 
 - 依赖升级：electron->45.4.1,better-sqlite3->13.2.0,font-ls->0.6.8
+- mesio 升级至[0.9.0](https://github.com/hua0512/rust-srec/releases/tag/mesio-v0.9.0)，支持无损分割（不支持ts） [#633](https://github.com/renmu123/biliLive-tools/pull/633)
 
 ### 歌曲识别
+
+[#621](https://github.com/renmu123/biliLive-tools/pull/621)
 
 - 大幅优化识别效果，提示词更新，需要使用的老用户请手动更新提示词
 - 添加deepseek的支持以及对deepseek搜索的支持
