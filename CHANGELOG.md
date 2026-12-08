@@ -21,7 +21,7 @@
 ## 其他
 
 - 依赖升级：electron->45.4.1,better-sqlite3->13.2.0,font-ls->0.6.8
-- mesio 升级至[0.9.0](https://github.com/hua0512/rust-srec/releases/tag/mesio-v0.9.0)
+- mesio 升级至[0.9.0](https://github.com/hua0512/rust-srec/releases/tag/mesio-v0.9.0)，支持无损分割（不支持ts）
 
 ### 歌曲识别
 

@@ -101,7 +101,10 @@
             <div class="recording-actions">
               <n-button size="small" @click="watchLive">观看直播</n-button>
               <n-button
-                v-if="result.recorderInfo?.recordHandle?.recorderType === 'bililive'"
+                v-if="
+                  result.recorderInfo?.recordHandle?.recorderType === 'bililive' ||
+                  result.recorderInfo?.recordHandle?.recorderType === 'mesio'
+                "
                 size="small"
                 @click="cutRecording"
               >
