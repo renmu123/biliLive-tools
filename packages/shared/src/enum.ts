@@ -361,7 +361,6 @@ export const APP_DEFAULT_CONFIG: AppConfig = {
     checkInterval: 600,
     minUploadInterval: 0,
     accountAutoCheck: true,
-    useBCutAPI: false,
     useUploadPartPersistence: true,
   },
   recorder: {

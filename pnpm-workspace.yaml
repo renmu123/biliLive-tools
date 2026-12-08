@@ -51,7 +51,7 @@ minimumReleaseAgeExclude:
   - electron-builder
   - electron@42.5.0
   - "@renmu/node-shazam@2.0.4"
-  - "@renmu/bili-api@2.15.2"
+  - "@renmu/bili-api"
   - "@napi-rs/canvas-android-arm64@1.0.9"
   - "@napi-rs/canvas-darwin-arm64@1.0.9"
   - "@napi-rs/canvas-darwin-x64@1.0.9"

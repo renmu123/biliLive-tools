@@ -871,8 +871,6 @@ export interface AppConfig {
     minUploadInterval: number;
     /** 账号授权自动更新 */
     accountAutoCheck: boolean;
-    /** 使用必剪api */
-    useBCutAPI: boolean;
     /** 上传分p持久化 */
     useUploadPartPersistence: boolean;
   };
@@ -1186,9 +1184,9 @@ export interface BiliUser {
     [key: string]: any;
   };
   expires: number;
-  accessToken: string;
-  refreshToken: string;
-  platform: "TV";
+  accessToken?: string;
+  refreshToken?: string;
+  platform: "TV" | "Web";
 }
 
 export interface DouyuLoginCookies {

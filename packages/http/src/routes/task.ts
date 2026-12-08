@@ -447,7 +447,7 @@ router.post("/addExtraVideoTask", async (ctx) => {
     filePath: string;
     partName: string;
   };
-  biliApi.addExtraVideoTask(taskId, filePath, partName);
+  await biliApi.addExtraVideoTask(taskId, filePath, partName);
   ctx.body = { code: 0 };
 });
 

@@ -577,8 +577,8 @@ importers:
         specifier: ^14.0.0
         version: 14.0.0
       '@renmu/bili-api':
-        specifier: 2.15.2
-        version: 2.15.2
+        specifier: 2.15.4
+        version: 2.15.4
       awilix:
         specifier: ^11.0.4
         version: 11.0.4
@@ -708,8 +708,8 @@ importers:
         specifier: 1.8.0
         version: 1.8.0
       '@renmu/bili-api':
-        specifier: 2.15.2
-        version: 2.15.2
+        specifier: 2.15.4
+        version: 2.15.4
       '@renmu/fluent-ffmpeg':
         specifier: 2.3.3
         version: 2.3.3
@@ -821,8 +821,8 @@ importers:
         version: 2.1.2
     devDependencies:
       '@renmu/bili-api':
-        specifier: 2.15.2
-        version: 2.15.2
+        specifier: 2.15.4
+        version: 2.15.4
 
 packages:
 
@@ -1488,8 +1488,8 @@ packages:
   '@protobufjs/utf8@1.1.0':
     resolution: {integrity: sha512-Vvn3zZrhQZkkBE8LSuW3em98c0FwgO4nxzv6OdSxPKJIEKY2bGbHn+mhGIPerzI4twdxaP8/0+06HBpwf345Lw==}
 
-  '@renmu/bili-api@2.15.2':
-    resolution: {integrity: sha512-oY3gnIZWVQ6t73+P+B5537QXIeEQykk1V/vxecV90qaUNLoOCEc6+AjWLyS5iEpT+nSYzmR/0mCPwXWqY43zQw==}
+  '@renmu/bili-api@2.15.4':
+    resolution: {integrity: sha512-hrCOwwkWEWucsYhWMbmXHPUkZUB0MJIULdGrnff2YeZMqEVHO+bPeTUG+dZD09H2Wlw+EToFTmDomSqiqS8rvQ==}
     engines: {node: '>=18'}
 
   '@renmu/fluent-ffmpeg@2.3.3':
@@ -7080,7 +7080,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.0': {}
 
-  '@renmu/bili-api@2.15.2':
+  '@renmu/bili-api@2.15.4':
     dependencies:
       '@bufbuild/protobuf': 2.13.0
       '@renmu/throttle': 1.0.3
