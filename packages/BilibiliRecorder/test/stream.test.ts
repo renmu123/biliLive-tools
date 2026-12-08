@@ -230,6 +230,14 @@ describe("stream.ts", () => {
   });
 
   describe("getInfo", () => {
+    beforeEach(() => {
+      vi.mocked(getMasterInfo).mockResolvedValue({
+        info: { uname: "test_user", face: "avatar_url" },
+        exp: { level: 1 },
+        follower_num: 0,
+        medal_name: "",
+      });
+    });
     it("应该正确返回直播间详细信息", async () => {
       const mockRoomInit = {
         room_id: 67890,

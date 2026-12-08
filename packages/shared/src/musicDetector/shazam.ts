@@ -146,7 +146,6 @@ async function shazamRecognize(file: string) {
 /**
  * 使用 Shazam 查询信息
  */
-// 供后续歌词/歌曲识别流程扩展使用；导出以通过 noUnusedLocals 检查
 export async function shazamQueryInfo(trackId: string) {
   const shazam = new Shazam();
   const info = (await shazam.track_info("zh-cn", "CN", trackId)) as TrackInfo;

@@ -42,6 +42,7 @@ export async function getRoomInfo(http: HttpClient, roomIdOrShortId: number) {
       description: string;
       title: string;
       user_cover: string;
+      parent_area_name: string;
       live_status: LiveStatus;
       live_time: string; // YYYY-MM-DD HH:mm:ss
       pk_status: number;

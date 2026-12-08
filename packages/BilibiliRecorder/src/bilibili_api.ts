@@ -63,6 +63,7 @@ export async function getRoomInfo(roomIdOrShortId: number) {
       description: string;
       title: string;
       user_cover: string;
+      parent_area_name: string;
       live_status: LiveStatus;
       // YYYY-MM-DD HH:mm:ss
       live_time: string;
