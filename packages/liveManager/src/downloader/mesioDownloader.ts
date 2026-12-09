@@ -41,10 +41,11 @@ class MesioCommand extends EventEmitter {
     args.push(...this._inputOptions);
 
     // Add output target
+    // 使用 `--flag=value` 形式，值以 `-` 开头时 clap 不会将其解析为选项
     if (this._output) {
       const { dir, name } = path.parse(this._output);
-      args.push("-o", dir);
-      args.push("-n", name);
+      args.push(`--output-dir=${dir}`);
+      args.push(`--name=${name}`);
     }
     // args.push("-v");
 
@@ -52,7 +53,6 @@ class MesioCommand extends EventEmitter {
     if (this._input) {
       args.push(this._input);
     }
-
     return args;
   }
 
