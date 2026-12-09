@@ -133,6 +133,16 @@ describe("mesioDownloader", () => {
       );
     });
 
+    it("should fail stalled streams before the short-recording threshold", () => {
+      const downloader = new mesioDownloader(defaultOptions, mockOnEnd, mockOnUpdateLiveInfo);
+      const args = downloader.createCommand()._getArguments();
+
+      expect(args[args.indexOf("--flv-stall-timeout") + 1]).toBe("8s");
+      expect(args[args.indexOf("--hls-max-stall") + 1]).toBe("8s");
+      expect(args[args.indexOf("--connect-timeout") + 1]).toBe("8");
+      expect(args[args.indexOf("--hls-playlist-fetch-timeout") + 1]).toBe("8");
+    });
+
     it("should add verbose flag when debugLevel is verbose", () => {
       const options = { ...defaultOptions, debugLevel: "verbose" as const };
       const downloader = new mesioDownloader(options, mockOnEnd, mockOnUpdateLiveInfo);
