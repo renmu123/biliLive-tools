@@ -44,9 +44,7 @@
                 使用
               </div>
               <div class="section" @click="updateAccountInfo(item.uid)">刷新信息</div>
-              <div class="section" @click="updateAuth(item.uid)">
-                {{ item.platform === "Web" ? "重新扫码登录" : "更新授权" }}
-              </div>
+              <div class="section" @click="updateAuth(item.uid)">更新授权</div>
               <div class="section" @click="getCookie(item.uid)">复制cookie</div>
               <div class="section" @click="openCookieImport(item.uid)">导入 Cookie</div>
               <div class="section" @click="exportCurrentAccount(item.uid)">导出</div>
@@ -325,8 +323,10 @@ const updateAuth = async (uid: number) => {
     if (!status) return;
   }
   if (userList.value.find((item) => item.uid === uid)?.platform === "Web") {
-    loginTvDialogVisible.value = true;
-    return;
+    const [status] = await confirm.warning({
+      content: "账号将直接刷新 Cookie，如果 Cookie 已失效请重新扫码登录，是否确认更新？",
+    });
+    if (!status) return;
   }
   await userApi.updateAuth(uid);
   notice.success({
