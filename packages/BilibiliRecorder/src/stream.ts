@@ -4,14 +4,12 @@ import {
   FormatInfo,
   getRoomInit,
   getRoomPlayInfo,
-  getRoomInfo,
-  getMasterInfo,
   ProtocolInfo,
   SourceProfile,
   StreamProfile,
-  getRoomBaseInfo,
   getAnchorInRoom,
 } from "./bilibili_api.js";
+import { getRoomBaseInfoList } from "./room-status.js";
 import { assert } from "./utils.js";
 
 import type { RecorderCreateOpts } from "@bililive-tools/manager";
@@ -47,32 +45,17 @@ export async function getLiveStatus(channelId: string): Promise<{
   owner: string;
   title: string;
 }> {
-  try {
-    const obj = await getRoomBaseInfo(Number(channelId));
-    const data = obj[Number(channelId)];
-    if (data) {
-      const startTime = new Date(data.live_time);
-      return {
-        // living 仅反映主播是否在播(live_status===1)；加密/付费/权限等"房间特殊状态"
-        // 不并入 living，由 getInfo 的 liveType/canRecord 单独判定。
-        living: data.live_status === 1,
-        liveId: utils.md5(`${channelId}-${startTime?.getTime()}`),
-        owner: data.uname,
-        title: data.title,
-      };
-    }
-  } catch (error) {
-    console.warn("获取B站直播间信息失败", error);
-  }
-
-  const roomInit = await getRoomInit(Number(channelId));
-  const startTime = new Date(roomInit.live_time * 1000);
+  // 批量接口(带退避与 room_init 降级)保证单点接口异常不中断开播检测
+  const list = await getRoomBaseInfoList([Number(channelId)]);
+  const data = list[Number(channelId)];
+  const startTime = new Date((data?.live_time ?? 0) * 1000);
   return {
-    living: roomInit.live_status === 1,
-    liveId: utils.md5(`${roomInit.room_id}-${startTime?.getTime()}`),
-    ...roomInit,
-    owner: "",
-    title: "",
+    // living 仅反映主播是否在播(live_status===1)；加密/付费/权限等"房间特殊状态"
+    // 不并入 living，由 getInfo 的 liveType/canRecord 单独判定。
+    living: data?.live_status === 1,
+    liveId: utils.md5(`${channelId}-${startTime.getTime()}`),
+    owner: data?.uname ?? "",
+    title: data?.title ?? "",
   };
 }
 
@@ -91,6 +74,15 @@ const LIVE_TYPE_DESC: Record<BiliLiveType, string> = {
   guard: "大航海/权限专属直播",
   password: "密码加密直播",
 };
+
+// 头像进程内缓存：getRoomBaseInfo 无 face 字段，头像由 getAnchorInRoom 补全，
+// 头像变更频率极低，按房间缓存避免轮询热路径每周期多一次请求
+const avatarCache = new Map<number, string>();
+
+/** 测试用：清空头像缓存 */
+export function resetAvatarCache() {
+  avatarCache.clear();
+}
 
 export async function getInfo(
   channelId: string,
@@ -121,43 +113,38 @@ export async function getInfo(
   const recordStartTime = new Date();
 
   // 基础信息(主播名/标题/封面等)始终获取，供频道预览(离线也要展示)。
+  // 走 getRoomBaseInfo 批量接口(原 get_status_info_by_uids 已被 IP 风控)，
+  // 字段差异由防腐层适配；批量失败退避后降级 room_init 单查，保证不中断。
   let owner = "";
   let title = "";
+  // getRoomBaseInfo 无 face(头像)字段：avatar 由 getAnchorInRoom 补全(info.face)
   let avatar = "";
   let cover = "";
   let area = "";
-  let liveStartTime = new Date(roomInit.live_time * 1000);
-  const roomInfo = await getRoomInfo(roomInit.room_id);
-  if (roomInfo) {
-    title = roomInfo.title;
-    cover = roomInfo.user_cover;
-    area = roomInfo.parent_area_name;
-    try {
-      const master = await getMasterInfo(roomInit.uid);
-      owner = master.info.uname;
-      avatar = master.info.face;
-    } catch (error) {
-      console.warn("获取B站主播信息失败", error);
-    }
-  } else {
-    // 未获取到直播间信息(可能是加密房等)，换一个接口取基础信息
-    const data = await getRoomBaseInfo(Number(channelId));
-    const base = data[Number(channelId)];
-    if (base) {
-      owner = base.uname;
-      title = base.title;
-      cover = base.cover;
-      liveStartTime = new Date(base.live_time);
-    }
+  let liveStartTime = new Date(0);
+  const statusList = await getRoomBaseInfoList([roomInit.room_id]);
+  const status = statusList[roomInit.room_id];
+  if (status) {
+    owner = status.uname;
+    title = status.title;
+    cover = status.cover_from_user;
+    area = status.area_v2_parent_name;
+    liveStartTime = new Date(status.live_time * 1000);
   }
 
-  // 主播信息缺失时，尝试从房间主播接口补全名称。
-  if (!owner) {
+  // 头像进程内缓存：头像变更频率极低，按房间缓存，避免轮询热路径每周期多一次请求
+  const cachedAvatar = avatarCache.get(roomInit.room_id);
+  if (cachedAvatar) {
+    avatar = cachedAvatar;
+  } else if (!owner || !avatar) {
+    // 主播名缺失或头像未缓存时，走房间主播接口一次补全(info 同时含 uname/face)
     try {
       const anchor = await getAnchorInRoom(roomInit.room_id);
       owner = anchor?.info?.uname || owner;
+      avatar = anchor?.info?.face || "";
+      if (avatar) avatarCache.set(roomInit.room_id, avatar);
     } catch (error) {
-      console.warn("获取B站主播名称失败", error);
+      console.warn("获取B站主播信息失败", error);
     }
   }
 

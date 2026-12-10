@@ -4,7 +4,7 @@ import { sify } from "chinese-conv";
 import { addExtractAudioTask, readVideoMeta } from "../task/video.js";
 import { getTempPath, uuid } from "../utils/index.js";
 
-interface TrackInfo {
+export interface TrackInfo {
   layout: string;
   type: "MUSIC" | "HIDDEN";
   key: string;
