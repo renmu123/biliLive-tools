@@ -34,7 +34,12 @@ router.post("/validUploadParams", async (ctx) => {
  * 投稿中心视频列表
  */
 router.get("/archives", async (ctx) => {
-  const params = ctx.request.query as unknown as { pn: number; ps: number; uid: number };
+  const params = ctx.request.query as unknown as {
+    pn: number;
+    ps: number;
+    uid: number;
+    keyword?: string;
+  };
   const { uid } = params;
   const data = await biliApi.getArchives(params, uid);
   ctx.body = data;
