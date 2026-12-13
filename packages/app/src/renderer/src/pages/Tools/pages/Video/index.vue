@@ -240,6 +240,7 @@ const confirm = async (options: {
   override: boolean;
   onlyAudio: boolean;
   onlyDanmu: boolean;
+  subtitleLang?: string;
 }) => {
   const parts = data.value.parts.filter((item) => options.ids.includes(item.partId));
   const names = parts.map((item) => item.name);
@@ -281,6 +282,10 @@ const confirm = async (options: {
       resolution: options.resoltion,
       extra: part.extra,
       danmu: options.danmu,
+      // downloadSubtitle 会回退到第一条字幕，跳过没有目标语言的分 P。
+      subtitleLang: part.subtitles?.some((s) => s.value === options.subtitleLang)
+        ? options.subtitleLang
+        : undefined,
       override: options.override,
       onlyAudio: options.onlyAudio,
       onlyDanmu: options.onlyDanmu,

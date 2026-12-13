@@ -52,6 +52,7 @@
       "name": "P1",
       "partId": "123456",
       "isEditing": false,
+      "subtitles": [{ "label": "中文（简体）", "value": "zh-CN" }],
       "extra": {
         "bvid": "BV1xx411c7mD"
       }
@@ -62,16 +63,17 @@
 
 **响应字段:**
 
-| 字段名         | 类型   | 说明                      |
-| -------------- | ------ | ------------------------- |
-| videoId        | string | 视频 ID                   |
-| platform       | string | 平台标识                  |
-| title          | string | 视频标题                  |
-| resolutions    | array  | 可用清晰度列表            |
-| parts          | array  | 视频分 P 列表             |
-| parts[].name   | string | 分 P 名称                 |
-| parts[].partId | string | 分 P ID                   |
-| parts[].extra  | object | 额外信息,不同平台内容不同 |
+| 字段名            | 类型   | 说明                                                          |
+| ----------------- | ------ | ------------------------------------------------------------- |
+| videoId           | string | 视频 ID                                                       |
+| platform          | string | 平台标识                                                      |
+| title             | string | 视频标题                                                      |
+| resolutions       | array  | 可用清晰度列表                                                |
+| parts             | array  | 视频分 P 列表                                                 |
+| parts[].name      | string | 分 P 名称                                                     |
+| parts[].partId    | string | 分 P ID                                                       |
+| parts[].subtitles | array  | B 站分 P 的字幕列表。无字幕时为空数组，未登录或查询失败时省略 |
+| parts[].extra     | object | 额外信息,不同平台内容不同                                     |
 
 ## 下载视频
 
@@ -81,17 +83,18 @@
 
 **请求参数:**
 
-| 参数名     | 类型    | 必填 | 说明                                   |
-| ---------- | ------- | ---- | -------------------------------------- |
-| id         | string  | 是   | 视频分 P ID                            |
-| platform   | string  | 是   | 平台标识                               |
-| savePath   | string  | 是   | 保存路径                               |
-| filename   | string  | 是   | 文件名                                 |
-| resolution | string  | 否   | 清晰度,默认 "highest"                  |
-| danmu      | boolean | 否   | 是否下载弹幕(部分平台支持)             |
-| override   | boolean | 否   | 是否覆盖已存在的文件                   |
-| onlyAudio  | boolean | 否   | 是否仅下载音频(仅 B 站视频支持)        |
-| extra      | object  | 否   | 额外参数,不同平台需要不同的 extra 字段 |
+| 参数名       | 类型    | 必填 | 说明                                                                    |
+| ------------ | ------- | ---- | ----------------------------------------------------------------------- |
+| id           | string  | 是   | 视频分 P ID                                                             |
+| platform     | string  | 是   | 平台标识                                                                |
+| savePath     | string  | 是   | 保存路径                                                                |
+| filename     | string  | 是   | 文件名                                                                  |
+| resolution   | string  | 否   | 清晰度,默认 "highest"                                                   |
+| danmu        | string  | 否   | 弹幕格式，`none` 或 `xml`（部分平台支持）                               |
+| subtitleLang | string  | 否   | B 站视频的字幕语言，取当前分 P 的 `subtitles[].value`，省略时不下载字幕 |
+| override     | boolean | 否   | 是否覆盖已存在的文件                                                    |
+| onlyAudio    | boolean | 否   | 是否仅下载音频(仅 B 站视频支持)                                         |
+| extra        | object  | 否   | 额外参数,不同平台需要不同的 extra 字段                                  |
 
 **不同平台的 extra 字段:**
 
@@ -136,6 +139,8 @@
 
 ### B 站视频 (bilibili)
 
+登录 B 站后可下载字幕。每个分 P 的可用语言可能不同，请仅对包含目标语言的分 P 传入 `subtitleLang`。字幕保存在视频所在目录，例如 `test.mp4` 对应 `test.srt`。当 `override` 为 `false` 时，会保留已有的字幕文件。
+
 ```json
 {
   "bvid": "BV1xx411c7mD"
@@ -170,7 +175,8 @@
   "savePath": "D:/videos",
   "filename": "test.mp4",
   "resolution": "80",
-  "danmu": true,
+  "danmu": "xml",
+  "subtitleLang": "zh-CN",
   "override": false,
   "extra": {
     "bvid": "BV1xx411c7mD"

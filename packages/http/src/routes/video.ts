@@ -185,7 +185,11 @@ async function parseVideo({
       throw new Error("请输入正确的b站视频链接");
     }
     const data = await biliApi.getArchiveDetail(bvid);
-    const res = await biliApi.getPlayUrl(bvid, data.View.pages[0].cid);
+    const cids = data.View.pages.map((page) => page.cid);
+    const [res, subtitles] = await Promise.all([
+      biliApi.getPlayUrl(bvid, cids[0]),
+      biliApi.getVideoSubtitles(bvid, cids),
+    ]);
     const resolutions: {
       value: string;
       label: string;
@@ -209,6 +213,7 @@ async function parseVideo({
           name: item.part,
           partId: item.cid.toString(),
           isEditing: false,
+          subtitles: subtitles.get(item.cid),
           extra: { bvid: bvid },
         };
       }),
@@ -374,6 +379,7 @@ async function downloadVideo(options: VideoAPI["downloadVideo"]["Args"]) {
       output: filepath,
       override: options.override,
       onlyAudio: options.onlyAudio,
+      subtitleLang: options.subtitleLang,
       danmu: options.danmu,
       qn: options.resolution === "highest" ? undefined : Number(options.resolution),
     });
