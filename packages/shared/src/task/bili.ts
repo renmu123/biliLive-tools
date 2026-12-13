@@ -29,7 +29,7 @@ import {
   uuid,
 } from "../utils/index.js";
 import { sendNotify } from "../notify.js";
-import { getBinPath, pasrseMetadata } from "./video.js";
+import { getBinPath, pasrseMetadata, promiseTask } from "./video.js";
 import {
   formatTitle,
   formatSeasonTitle,
@@ -223,9 +223,9 @@ async function searchTopic(keyword: string, uid: number) {
   });
 }
 
-async function getUserInfo(uid: number) {
-  const client = await createClient(uid);
-  return client.user.getUserInfo(uid);
+async function getUserInfo(mid: number) {
+  const client = await createClient();
+  return client.user.getUserInfo(mid);
 }
 
 async function getMyInfo(uid: number) {
@@ -242,6 +242,21 @@ function login() {
 async function getArchiveDetail(bvid: string, uid?: number) {
   const client = await createClient(uid);
   return client.video.detail({ bvid });
+}
+
+async function getSeriesInfo(seriesId: number) {
+  const client = await createClient();
+  return client.user.getSeriesInfo({ series_id: seriesId });
+}
+
+async function getSeriesVideos(params: Parameters<ClientInstance["user"]["getSeriesVideos"]>[0]) {
+  const client = await createClient();
+  return client.user.getSeriesVideos(params);
+}
+
+async function getSeasons(params: Parameters<ClientInstance["user"]["getSeasons"]>[0]) {
+  const client = await createClient();
+  return client.user.getSeasons(params);
 }
 
 async function getPlayUrl(bvid: string, cid: number, uid?: number) {
@@ -315,6 +330,7 @@ async function download(
     danmu?: "none" | "xml";
     subtitleLang?: string;
     qn?: number;
+    waitForCompletion?: boolean;
   },
   uid?: number,
 ) {
@@ -325,8 +341,14 @@ async function download(
   if (options.subtitleLang && !client.auth.cookie) throw new Error("请先登录 B 站再下载字幕");
   const { ffmpegPath } = getBinPath();
   const tmpPath = getTempPath();
+  const { waitForCompletion, ...downloadOptions } = options;
   const command = await client.video.dashDownload(
-    { ...options, ffmpegBinPath: ffmpegPath, cachePath: tmpPath, disableVideo: options.onlyAudio },
+    {
+      ...downloadOptions,
+      ffmpegBinPath: ffmpegPath,
+      cachePath: tmpPath,
+      disableVideo: options.onlyAudio,
+    },
     {
       // @ts-ignore
       qn: Number(options.qn),
@@ -363,11 +385,10 @@ async function download(
     },
   );
 
+  const completion = waitForCompletion ? promiseTask(task) : undefined;
   taskQueue.addTask(task, false);
-
-  return {
-    taskId: task.taskId,
-  };
+  if (completion) await completion;
+  return { taskId: task.taskId };
 }
 
 /**
@@ -1549,6 +1570,9 @@ export const biliApi = {
   searchStaffUser,
   getStaffRemaining,
   getArchiveDetail,
+  getSeriesInfo,
+  getSeriesVideos,
+  getSeasons,
   download,
   getSessionId,
   getPlatformArchiveDetail,

@@ -1,8 +1,6 @@
 import path from "node:path";
 import { createRequire } from "node:module";
 import fs from "fs-extra";
-import EventEmitter from "node:events";
-import { TypedEmitter } from "tiny-typed-emitter";
 import kill from "tree-kill";
 import { DownloaderHelper as RangeDownloader } from "node-downloader-helper";
 import { isAxiosError } from "axios";
@@ -19,7 +17,6 @@ import { SpeedCalculator } from "../utils/speedCalculator.js";
 import { appConfig } from "../config.js";
 import { AbstractTask } from "./core/index.js";
 
-import type { TaskEvents } from "./core/index.js";
 import type ffmpeg from "@renmu/fluent-ffmpeg";
 import type { Client, WebVideoUploader } from "@renmu/bili-api";
 import type { Progress, BiliupConfig } from "@biliLive-tools/types";
@@ -945,7 +942,6 @@ export class BiliEditVideoTask extends BiliVideoTask {
 export class BiliDownloadVideoTask extends AbstractTask {
   command: WithoutPromise<ReturnType<Client["video"]["download"]>>;
   type = TaskType.biliDownload;
-  emitter = new EventEmitter() as TypedEmitter<TaskEvents>;
   constructor(
     command: WithoutPromise<ReturnType<Client["video"]["download"]>>,
     options: {

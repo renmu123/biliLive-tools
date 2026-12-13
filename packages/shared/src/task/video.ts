@@ -1336,7 +1336,7 @@ export const mergeVideos = async (
   };
 };
 
-const promiseTask = async (task: AbstractTask) => {
+export const promiseTask = async (task: AbstractTask) => {
   return new Promise((resolve, reject) => {
     task.on("task-end", () => {
       resolve(task.output);

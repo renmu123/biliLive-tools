@@ -9,6 +9,7 @@ import { provider as providerForDouYu } from "@bililive-tools/douyu-recorder";
 import { videoSubService, videoSubDataService } from "../db/index.js";
 import { appConfig } from "../config.js";
 import logger from "../utils/log.js";
+import biliApi from "../task/bili.js";
 import douyu from "./douyu.js";
 import huya from "./huya.js";
 import { sleep } from "../utils/index.js";
@@ -89,6 +90,35 @@ export function update(data: Parameters<typeof videoSubService.update>[0]) {
  * @param url
  */
 export async function parse(url: string): Promise<Parameters<typeof videoSubService.add>[0]> {
+  url = url.trim().replace(/^https\\:/i, "https:");
+  if (/^https?:\/\/space\.bilibili\.com\//i.test(url)) {
+    const link = new URL(url);
+    const match = link.pathname.match(/^\/([1-9]\d*)\/lists\/([1-9]\d*)\/?$/);
+    const type = link.searchParams.get("type");
+    if (!match || (type !== "series" && type !== "season")) {
+      throw new Error("请输入 B 站系列或合集链接");
+    }
+    const [, mid, subId] = match;
+    const { meta } =
+      type === "season"
+        ? await getBiliSeason(mid, subId)
+        : await biliApi.getSeriesInfo(Number(subId));
+    if (
+      String(meta?.mid) !== mid ||
+      String("season_id" in meta ? meta.season_id : meta.series_id) !== subId
+    ) {
+      throw new Error("B 站系列或合集与 UP 主不匹配，请检查链接");
+    }
+    return {
+      name: await getBiliSubscriptionName(meta.name, mid),
+      platform: type === "season" ? "bilibili_season" : "bilibili_series",
+      subId,
+      roomId: mid,
+      enable: true,
+      options: { danma: false, sendWebhook: false, quality: "highest" },
+    };
+  }
+
   const douyuMathReg = /https?:\/\/(?:.*?\.)?douyu.com\//;
   const huyaMathReg = /https?:\/\/(?:.*?\.)?huya.com\//;
   if (douyuMathReg.test(url)) {
@@ -229,44 +259,128 @@ async function downloadHuyaVideo(videoId: string, item: VideoSubItem) {
     override: false,
   });
 
-  return new Promise((resolve, reject) => {
-    task.on("task-end", async () => {
-      if (item.options.sendWebhook) {
-        // 发送webhook
-        const webhookUrl = `http://127.0.0.1:${appConfig.data.port}/webhook/custom`;
-        await axios.post(webhookUrl, {
-          event: "FileOpening",
-          filePath: output,
-          roomId: item.roomId,
-          time: new Date().toISOString(),
-          title: rawName,
-          username: item.name,
-          platform: "huya",
-          software: "biliLive-tools",
-        });
-        await sleep(4000);
-        await axios.post(webhookUrl, {
-          event: "FileClosed",
-          filePath: output,
-          roomId: item.roomId,
-          time: new Date().toISOString(),
-          title: rawName,
-          username: item.name,
-          platform: "huya",
-          software: "biliLive-tools",
-        });
-      }
-      resolve(output);
-    });
+  await new Promise<void>((resolve, reject) => {
+    task.on("task-end", () => resolve());
+    task.on("task-error", reject);
+    task.on("task-cancel", () => reject(new Error("任务取消")));
+  });
+  await sendDownloadWebhook(item, output, rawName, item.name);
+}
 
-    task.on("task-error", (err) => {
-      logger.error("下载失败", err);
-      reject(err);
-    });
+async function sendDownloadWebhook(
+  item: VideoSubItem,
+  filePath: string,
+  title: string,
+  username: string,
+) {
+  if (!item.options.sendWebhook) return;
+  const url = `http://127.0.0.1:${appConfig.data.port}/webhook/custom`;
+  const data = {
+    filePath,
+    roomId: item.roomId,
+    title,
+    username,
+    platform: item.platform,
+    software: "biliLive-tools",
+  };
+  await axios.post(url, { ...data, event: "FileOpening", time: new Date().toISOString() });
+  await sleep(4000);
+  await axios.post(url, { ...data, event: "FileClosed", time: new Date().toISOString() });
+}
+
+async function getBiliSubscriptionName(name: string, mid: string) {
+  const user = await biliApi.getUserInfo(Number(mid)).catch((error) => {
+    logger.warn(`获取 B 站 UP 主 ${mid} 的昵称失败`, error);
+  });
+  return `${name}（${user?.name?.trim() || `UID ${mid}`}）`;
+}
+
+function getBiliSeason(mid: string, seasonId: string) {
+  return biliApi.getSeasons({
+    mid: Number(mid),
+    season_id: Number(seasonId),
+    sort_reverse: true,
+    page_num: 1,
+    page_size: 30,
   });
 }
 
+async function getBiliVideoIds(item: VideoSubItem) {
+  const { archives, page } =
+    item.platform === "bilibili_season"
+      ? await getBiliSeason(item.roomId, item.subId)
+      : await biliApi.getSeriesVideos({
+          mid: Number(item.roomId),
+          series_id: Number(item.subId),
+          only_normal: true,
+          sort: "desc",
+          pn: 1,
+          ps: 30,
+        });
+  if (page?.total === 0) return [];
+  if (!archives?.length) throw new Error("B 站投稿列表不完整，请稍后重试");
+  const ids = new Set<string>();
+  for (const archive of archives) {
+    if (!archive.bvid) throw new Error("B 站投稿缺少 BV 号");
+    ids.add(archive.bvid);
+  }
+  // 从旧到新处理，最近记录的链接指向最新投稿。
+  return [...ids].reverse();
+}
+
+function selectSubtitleLang(languages: string[], preference?: string) {
+  if (!preference) return;
+  if (preference !== "auto") return languages.find((lang) => lang === preference);
+  return (
+    languages.find((lang) => /^zh(?:-|$)/i.test(lang)) ??
+    languages.find((lang) => /^ai-zh(?:-|$)/i.test(lang)) ??
+    languages[0]
+  );
+}
+
+async function downloadBiliVideo(bvid: string, item: VideoSubItem) {
+  const { View: view } = await biliApi.getArchiveDetail(bvid);
+  if (!view.pages?.length) throw new Error(`未找到分 P：${bvid}`);
+  const name = filenamify(view.title, { replacement: "_", maxLength: 120 });
+  const pending: { cid: number; output: string }[] = [];
+  for (const [index, part] of view.pages.entries()) {
+    const suffix = view.pages.length > 1 ? `-P${index + 1}` : "";
+    const output = path.join(appConfig.data.video.subSavePath, `${name} [${bvid}]${suffix}.mp4`);
+    if (!(await fs.pathExists(output))) pending.push({ cid: part.cid, output });
+  }
+  if (!pending.length) return;
+
+  const preference = item.options.subtitleLang;
+  const subtitles = preference
+    ? await biliApi
+        .getVideoSubtitles(
+          bvid,
+          pending.map((part) => part.cid),
+        )
+        .catch((error) => {
+          logger.warn(`获取 B 站字幕列表失败：${bvid}`, error);
+        })
+    : undefined;
+  for (const { cid, output } of pending) {
+    const languages = subtitles?.get(cid)?.map((track) => track.value) ?? [];
+    await biliApi.download({
+      bvid,
+      cid,
+      output,
+      override: false,
+      danmu: item.options.danma ? "xml" : "none",
+      subtitleLang: selectSubtitleLang(languages, preference),
+      qn: item.options.quality === "highest" ? undefined : Number(item.options.quality),
+      waitForCompletion: true,
+    });
+    await sendDownloadWebhook(item, output, view.title, view.owner?.name || item.name);
+  }
+}
+
 async function getReplayIds(item: VideoSubItem) {
+  if (item.platform === "bilibili_series" || item.platform === "bilibili_season") {
+    return getBiliVideoIds(item);
+  }
   if (item.platform === "huya") {
     const replayList = await huya.parseReplayList(item.subId);
     return replayList.slice(0, 1).map((video) => String(video.vid));
@@ -294,22 +408,26 @@ async function runTask(item: VideoSubItem) {
   const videoIds = await getReplayIds(item);
   const { platform, subId } = item;
   const recorded = new Set(videoSubDataService.list({ platform, subId }).map((row) => row.videoId));
-  const download = platform === "douyu" ? downloadDouyuVideo : downloadHuyaVideo;
-  for (const videoId of videoIds) {
-    if (recorded.has(videoId)) continue;
-    videoSubDataService.add({
-      subId,
-      platform,
-      videoId,
-      completed: baseline ? 0 : 1,
-      retry: 0,
-    });
-    if (baseline) continue;
-    try {
+  const newIds = videoIds.filter((id) => !recorded.has(id));
+  if (baseline) {
+    videoSubDataService.addBaseline({ platform, subId }, newIds);
+  } else if (platform === "bilibili_series" || platform === "bilibili_season") {
+    // 单条投稿失败不阻塞后续投稿。下次检查会跳过已保存的分 P。
+    const errors: string[] = [];
+    for (const videoId of newIds) {
+      try {
+        await downloadBiliVideo(videoId, item);
+        videoSubDataService.add({ subId, platform, videoId, completed: 1, retry: 0 });
+      } catch (error) {
+        errors.push(`${videoId} ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (errors.length) throw new Error(errors.join("\n"));
+  } else {
+    const download = platform === "douyu" ? downloadDouyuVideo : downloadHuyaVideo;
+    for (const videoId of newIds) {
+      videoSubDataService.add({ subId, platform, videoId, completed: 1, retry: 0 });
       await download(videoId, item);
-    } catch (error) {
-      logger.error(`下载视频${videoId}失败`, error);
-      throw error;
     }
   }
 

@@ -1,11 +1,11 @@
 <template>
-  <div v-if="!list.length" class="empty">暂无订阅，粘贴直播间链接即可添加。</div>
+  <div v-if="!list.length" class="empty">暂无订阅，粘贴直播间或 B 站系列、合集链接即可添加。</div>
   <div v-else class="list">
     <div v-for="item in list" :key="item.id" class="card">
       <div class="card-header">
         <div class="identity">
           <strong class="name" :title="item.name">{{ item.name }}</strong>
-          <span class="platform">{{ item.platform === "douyu" ? "斗鱼" : "虎牙" }}</span>
+          <span class="platform">{{ platformNames[item.platform] }}</span>
         </div>
         <div class="toggle">
           <span>自动监听</span>
@@ -33,19 +33,12 @@
         </div>
         <div class="links">
           <a
-            class="link"
-            target="_blank"
-            rel="noopener noreferrer"
-            :href="channelURL(item.platform, item.roomId)"
-            >直播间 {{ item.roomId }}</a
-          >
-          <a
             v-if="getItemStatus(item.id)?.latestVideoId"
             class="link"
             target="_blank"
             rel="noopener noreferrer"
             :href="videoURL(item.platform, getItemStatus(item.id)!.latestVideoId!)"
-            >最近记录的录播</a
+            >最近记录的视频</a
           >
         </div>
       </div>
@@ -143,20 +136,20 @@ const checkSub = async (id: number) => {
   }
 };
 
-const channelURL = (platform: string, roomId: string) => {
-  if (platform === "douyu") {
-    return `https://www.douyu.com/${roomId}`;
-  } else if (platform === "huya") {
-    return `https://www.huya.com/${roomId}`;
-  } else {
-    return "";
-  }
+type Subscription = VideoAPI["SubList"]["Resp"][number];
+const platformNames = {
+  douyu: "斗鱼",
+  huya: "虎牙",
+  bilibili_series: "B 站系列",
+  bilibili_season: "B 站合集",
 };
 
-const videoURL = (platform: string, videoId: string) =>
-  platform === "douyu"
-    ? `https://v.douyu.com/show/${videoId}`
-    : `https://www.huya.com/video/play/${videoId}.html`;
+const videoURL = (platform: Subscription["platform"], videoId: string) => {
+  if (platform === "bilibili_series" || platform === "bilibili_season")
+    return `https://www.bilibili.com/video/${videoId}`;
+  if (platform === "douyu") return `https://v.douyu.com/show/${videoId}`;
+  return `https://www.huya.com/video/play/${videoId}.html`;
+};
 </script>
 
 <style scoped lang="less">

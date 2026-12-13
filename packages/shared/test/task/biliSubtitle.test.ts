@@ -93,6 +93,28 @@ describe("B 站视频字幕", () => {
     return { task, emitter };
   }
 
+  it.each(["completed", "error", "cancel"])("订阅下载等待任务结果：%s", async (event) => {
+    const emitter = new EventEmitter();
+    vi.spyOn(video, "dashDownload").mockResolvedValue({ emitter, start: vi.fn(), cancel: vi.fn() });
+    const add = vi.spyOn(taskQueue, "addTask").mockImplementation((task) => task.exec());
+    const result = biliApi.download({ bvid, cid: 3, output, waitForCompletion: true });
+    const settled = vi.fn();
+    void result.then(settled, settled);
+    await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    expect(settled).not.toHaveBeenCalled();
+    const task = add.mock.calls[0][0];
+    if (event === "completed") {
+      emitter.emit("completed", output);
+      await expect(result).resolves.toEqual({ taskId: task.taskId });
+    } else if (event === "error") {
+      emitter.emit("error", "下载失败");
+      await expect(result).rejects.toThrow("下载失败");
+    } else {
+      task.kill();
+      await expect(result).rejects.toThrow("任务取消");
+    }
+  });
+
   it("下载指定语言并在同名 SRT 写入后完成任务", async () => {
     const { task, emitter } = await queueDownload("zh-CN", true);
     await fs.writeFile(srt, "旧字幕");

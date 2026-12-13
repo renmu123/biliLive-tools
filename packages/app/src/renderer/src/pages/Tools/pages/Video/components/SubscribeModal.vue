@@ -36,11 +36,23 @@
           <n-switch v-model:value="data.options.sendWebhook" />
         </n-form-item>
 
-        <n-form-item v-if="data.platform === 'douyu'">
+        <n-form-item v-if="data.platform === 'douyu' || isBili">
           <template #label>
             <span class="inline-flex">下载弹幕</span>
           </template>
           <n-switch v-model:value="data.options.danma" />
+        </n-form-item>
+
+        <n-form-item v-if="isBili" label="字幕（SRT）">
+          <n-select
+            :value="data.options.subtitleLang ?? null"
+            :options="subtitleOptions"
+            placeholder="不下载字幕"
+            clearable
+            filterable
+            tag
+            @update:value="(value) => (data.options.subtitleLang = value ?? undefined)"
+          />
         </n-form-item>
       </n-form>
       <template #footer>
@@ -90,7 +102,30 @@ const confirm = async () => {
   showModal.value = false;
 };
 
+const isBili = computed(
+  () => props.data.platform === "bilibili_series" || props.data.platform === "bilibili_season",
+);
+const subtitleOptions = [
+  { label: "自动（优先中文）", value: "auto" },
+  { label: "简体中文（zh-CN）", value: "zh-CN" },
+  { label: "中文（AI 生成）", value: "ai-zh" },
+  { label: "繁体中文（zh-Hant）", value: "zh-Hant" },
+  { label: "英语（en）", value: "en" },
+  { label: "日语（ja）", value: "ja" },
+];
 const qualityOptions = computed(() => {
+  if (isBili.value) {
+    return [
+      { label: "最高", value: "highest" },
+      { label: "4K", value: "120" },
+      { label: "1080P60", value: "116" },
+      { label: "1080P+", value: "112" },
+      { label: "1080P", value: "80" },
+      { label: "720P", value: "64" },
+      { label: "480P", value: "32" },
+      { label: "360P", value: "16" },
+    ];
+  }
   if (props.data.platform === "douyu") {
     return [
       {

@@ -12,7 +12,7 @@
         </n-icon>
       </h2>
       <p class="description">
-        定时检查录播并下载，支持斗鱼、虎牙直播间。开启自动监听的订阅会参与定时扫描，你也可以随时手动扫描。
+        支持斗鱼、虎牙直播间和 B 站系列、合集。首次只进行记录，后续检查时下载新增视频。
       </p>
 
       <n-card class="scan-overview" size="small">
@@ -45,8 +45,9 @@
         <n-input
           v-model:value="url"
           :style="{ width: '80%' }"
-          placeholder="请输入斗鱼或虎牙直播间链接，比如：https://www.douyu.com/93589、https://www.huya.com/910323"
+          placeholder="请输入斗鱼、虎牙直播间链接或 B 站系列、合集链接"
           @keyup.enter="subscribe"
+          clearable
         />
         <n-button type="primary" :disabled="!url.trim()" @click="subscribe">订阅</n-button>
       </div>
@@ -84,11 +85,9 @@
               <n-icon size="24"><CloseOutline /></n-icon>
             </n-button>
           </template>
+          <p>添加订阅后，可在监控卡片中开启或关闭自动监听、手动检查、修改下载选项。</p>
           <p>
-            支持斗鱼和虎牙直播间链接。添加订阅后，可在监控卡片中开启或关闭自动监听、手动检查、修改下载选项。
-          </p>
-          <p>
-            添加订阅后，即使关闭自动监听，也会立即检查一次。首次检查只记录当前最新的录播，不会下载。若检查失败，下次检查会重新建立基线。
+            即使关闭自动监听，添加后也会立即检查一次，不会下载。若检查失败，下次检查会重新建立基线。
           </p>
           <p>
             “已记录”包含首次检查记录的录播。下载进度和错误可在任务队列与日志中查看。自动检查间隔和保存文件夹可在“设置
@@ -109,6 +108,18 @@
               <tr>
                 <td>虎牙录播</td>
                 <td>https://www.huya.com/910323</td>
+              </tr>
+              <tr>
+                <td>B 站系列</td>
+                <td style="overflow-wrap: anywhere">
+                  https://space.bilibili.com/1891335475/lists/5157111?type=series
+                </td>
+              </tr>
+              <tr>
+                <td>B 站合集</td>
+                <td style="overflow-wrap: anywhere">
+                  https://space.bilibili.com/2132180406/lists/576913?type=season
+                </td>
               </tr>
             </tbody>
           </n-table>
@@ -200,9 +211,9 @@ const handleEdit = (item: VideoAPI["SubList"]["Resp"][0]) => {
   subData.value = {
     id: item.id,
     platform: item.platform,
-    options: item.options,
+    options: { ...item.options },
     name: item.name,
-    subId: item.id.toString(),
+    subId: item.subId,
     enable: item.enable,
     lastRunTime: item.lastRunTime,
     roomId: item.roomId,
