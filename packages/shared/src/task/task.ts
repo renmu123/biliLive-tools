@@ -262,11 +262,15 @@ export class FFmpegTask extends AbstractTask {
     this.emitter.emit("task-resume", { taskId: this.taskId });
     return true;
   }
-  interrupt() {
-    if (this.status === "completed" || this.status === "error") return;
+  interrupt(): boolean | undefined {
+    if (this.status === "completed" || this.status === "error" || this.status === "canceled")
+      return;
+    if (this.status === "pending") return this.kill();
     if (!this.command) return;
-    if (isWin32) {
-      getNtSuspend().resume(this.command.ffmpegProc.pid);
+    if (this.status === "paused") {
+      if (isWin32) {
+        getNtSuspend().resume(this.command.ffmpegProc.pid);
+      }
     }
     // @ts-ignore
     this.command.ffmpegProc.stdin.write("q");
@@ -279,6 +283,12 @@ export class FFmpegTask extends AbstractTask {
     if (this.status === "completed" || this.status === "error" || this.status === "canceled")
       return;
     if (!this.command) return;
+    if (this.status === "pending") {
+      this.status = "canceled";
+      this.endTime = Date.now();
+      this.releaseCommand();
+      return true;
+    }
     if (isWin32) {
       getNtSuspend().resume(this.command.ffmpegProc.pid);
     }
@@ -943,7 +953,7 @@ export class BiliDownloadVideoTask extends AbstractTask {
     },
     callback: {
       onStart?: () => void;
-      onEnd?: (output: string) => void;
+      onEnd?: (output: string) => void | Promise<void>;
       onError?: (err: string) => void;
       onProgress?: (progress: number) => any;
     },
@@ -967,22 +977,29 @@ export class BiliDownloadVideoTask extends AbstractTask {
     //   this.startTime = Date.now();
     // });
 
-    command.emitter.on("completed", async (data) => {
-      log.info(`task ${this.taskId} end`);
-      this.status = "completed";
-      this.progress = 100;
-      this.output = data;
-      callback.onEnd && callback.onEnd(data);
-      this.emitter.emit("task-end", { taskId: this.taskId });
-      this.endTime = Date.now();
-    });
-    command.emitter.on("error", (err) => {
+    const onError = (err: string) => {
       log.error(`task ${this.taskId} error: ${err}`);
       this.status = "error";
 
       callback.onError && callback.onError(err);
       this.error = err;
       this.emitter.emit("task-error", { taskId: this.taskId, error: err });
+      this.endTime = Date.now();
+    };
+    command.emitter.on("error", onError);
+    command.emitter.on("completed", async (data) => {
+      this.output = data;
+      this.action = [];
+      try {
+        await callback.onEnd?.(data);
+      } catch (error) {
+        onError(error instanceof Error ? error.message : String(error));
+        return;
+      }
+      log.info(`task ${this.taskId} end`);
+      this.status = "completed";
+      this.progress = 100;
+      this.emitter.emit("task-end", { taskId: this.taskId });
       this.endTime = Date.now();
     });
     let progressHistory: { size: number; time: number }[] = [];

@@ -28,6 +28,7 @@ export const useUserInfoStore = defineStore("userInfo", () => {
       name?: string;
       face?: string;
       expiresText?: string;
+      platform?: "TV" | "Web";
     }[]
   >([]);
 

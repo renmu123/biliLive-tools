@@ -171,6 +171,12 @@ const router = createRouter({
           meta: { keepAlive: true, title: "文件浏览器" },
         },
         {
+          path: "/danmakuPreview",
+          name: "DanmakuPreview",
+          component: () => import("../pages/DanmakuPreview/index.vue"),
+          meta: { keepAlive: false, title: "弹幕预览" },
+        },
+        {
           path: "/videoPlayer",
           name: "VideoPlayer",
           component: () => import("../pages/VideoPlayer/index.vue"),
@@ -181,6 +187,12 @@ const router = createRouter({
           name: "LiveVideoPlayer",
           component: () => import("../pages/LiveVideoPlayer/Index.vue"),
           meta: { keepAlive: false, title: "直播视频播放器" },
+        },
+        {
+          path: "/monitorRoom",
+          name: "MonitorRoom",
+          component: () => import("../pages/MonitorRoom/Index.vue"),
+          meta: { keepAlive: false, title: "监控室" },
         },
       ],
     },

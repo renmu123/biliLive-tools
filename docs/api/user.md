@@ -18,19 +18,21 @@
     "uid": 123456789,
     "name": "用户昵称",
     "face": "https://i0.hdslb.com/bfs/face/xxx.jpg",
-    "expires": 1730419200
+    "expires": 1730419200000,
+    "platform": "Web"
   }
 ]
 ```
 
 **响应字段:**
 
-| 字段名  | 类型   | 说明                            |
-| ------- | ------ | ------------------------------- |
-| uid     | number | 用户 UID                        |
-| name    | string | 用户昵称                        |
-| face    | string | 用户头像 URL                    |
-| expires | number | Cookie 过期时间(Unix 时间戳,秒) |
+| 字段名   | 类型   | 说明                                           |
+| -------- | ------ | ---------------------------------------------- |
+| uid      | number | 用户 UID                                       |
+| name     | string | 用户昵称                                       |
+| face     | string | 用户头像 URL                                   |
+| expires  | number | Cookie 过期时间（Unix 毫秒时间戳，0 表示未知） |
+| platform | string | 登录方式：`Web` 或旧版 `TV`                    |
 
 ## 删除用户
 
@@ -76,9 +78,30 @@
 
 **响应:** HTTP 200 表示更新成功
 
+## 导入单个用户的 Cookie
+
+在用户页的 B 站账号菜单选择“导入 Cookie”，粘贴浏览器 Cookie 后点击“校验并导入”。此功能更新已有账号，不创建新账号。
+
+**接口地址:** `POST /user/import_cookie`
+
+**请求示例:**
+
+```json
+{
+  "uid": 123456789,
+  "cookie": "SESSDATA=xxx; bili_jct=xxx; DedeUserID=123456789; buvid3=xxx"
+}
+```
+
+`cookie` 必须包含 `SESSDATA`、`bili_jct` 和 `DedeUserID`，支持带 `Cookie:` 前缀。服务端校验实际登录账号与 `uid` 一致后才保存；校验失败保留原授权。
+
+**响应:** 成功返回 HTTP 200；参数错误、账号不存在或校验失败返回 HTTP 400 和错误说明。响应不包含 Cookie。
+
+导入成功后账号保存为 Web 登录方式，刷新昵称和头像，移除旧 token。Cookie 文本没有过期时间，`expires` 记为 `0`（未知），需要时重新导入或扫码登录。
+
 ## 更新用户授权
 
-刷新指定用户的授权信息。
+刷新旧版 TV 登录用户的授权信息。Web 登录账号不调用此接口，请重新扫码登录；同 UID 登录成功后会覆盖原授权。
 
 **接口地址:** `POST /user/update_auth`
 
@@ -168,5 +191,5 @@ SESSDATA=xxx; bili_jct=xxx; DedeUserID=xxx; buvid3=xxx
 
 `POST /douyu/user/validate` 使用主站 Cookie 请求粉丝牌接口校验有效性，请求体为 `{ "uid": 斗鱼 UID }`，返回 `{ "valid": true | false }`。校验不刷新 Cookie 或更新时间；接口故障会返回错误，不会被判定为失效。
 
-- `GET /douyu/user/list` 返回不包含 Cookie 的斗鱼账号列表，包含 `createdAt`（当前登录记录的创建时间）与 `updatedAt`（最近更新登录信息时间），均为 Unix 毫秒时间戳。同 UID 重新登录时同时重置创建时间和更新时间；自动刷新 Cookie 成功时只更新 `updatedAt`。
+- `GET /douyu/user/list` 返回不包含 Cookie 的斗鱼账号列表，包含 `createdAt`（当前授权周期的起始时间）与 `updatedAt`（最近更新登录信息时间），均为 Unix 毫秒时间戳。同 UID 重新登录、手动更新授权或自动刷新 Cookie 成功时，均同时重置创建时间和更新时间，预计有效期从该时间起重新计算 60 天。
 - `POST /douyu/user/delete`，请求体为 `{ "uid": 斗鱼 UID }`。退出账号不会清除录制配置中的 UID 引用。

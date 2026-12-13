@@ -56,6 +56,10 @@
 
 地址：https://github.com/renmu123/biliLive-webui
 
+# 第三方客户端
+
+- [biliLive-monitor](https://github.com/2211739979/biliLive-monitor)：第三方开源移动端监控客户端（Android / iOS），支持查看录制状态、实时看播与画中画、SSE 弹幕及任务队列管理。
+
 # 赞赏
 
 如果本项目对你有帮助，请我喝瓶快乐水吧，有助于项目更好维护。  

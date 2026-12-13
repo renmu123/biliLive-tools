@@ -17,7 +17,7 @@
       <template #footer>
         <div class="footer">
           <n-button class="btn" @click="close">取消</n-button>
-          <n-button type="primary" class="btn" @click="confirm"> 确认 </n-button>
+          <n-button type="primary" class="btn" :disabled="!uid" @click="confirm"> 确认 </n-button>
         </div>
       </template>
     </n-card>
@@ -39,44 +39,65 @@ const url = ref("");
 const id = ref("");
 const text = ref("");
 const uid = ref<number>();
-const interval = ref<number | null>(null);
+let interval: ReturnType<typeof setTimeout> | undefined;
+let generation = 0;
 
 const clearLoginInterval = () => {
-  if (interval.value !== null) {
-    clearInterval(interval.value);
-    interval.value = null;
-  }
+  clearTimeout(interval);
+  interval = undefined;
 };
 const onOpen = async () => {
-  text.value = "";
+  const current = ++generation;
+  clearLoginInterval();
+  text.value = "正在获取二维码";
+  url.value = "";
+  id.value = "";
   uid.value = undefined;
-  const res = await biliApi.qrcode();
-  url.value = res.url;
-  id.value = res.id;
-
-  // @ts-ignore
-  interval.value = setInterval(async () => {
-    const res = await biliApi.loginPoll(id.value);
-    console.log(res);
-    if (res.status === "completed") {
-      clearLoginInterval();
-      uid.value = res.uid;
-      text.value = "登录成功，请关闭本窗口";
-      notice.success({
-        title: "登录成功",
-        duration: 1000,
-      });
-      confirm();
-    } else if (res.status === "error") {
-      clearLoginInterval();
-      notice.error({
-        title: "登录失败",
-        description: res.failReason,
-      });
-      text.value = res.failReason;
+  const showError = (error: unknown) => {
+    if (current !== generation) return;
+    text.value = error instanceof Error ? error.message : "登录失败，请关闭后重试";
+    notice.error({ title: "登录失败", description: text.value });
+  };
+  try {
+    const res = await biliApi.qrcode();
+    if (current !== generation) {
+      void biliApi.loginCancel(res.id).catch(() => {});
+      return;
     }
-  }, 2000);
+    url.value = res.url;
+    id.value = res.id;
+    text.value = "等待扫码";
+    const poll = async () => {
+      try {
+        const result = await biliApi.loginPoll(res.id);
+        if (current !== generation) return;
+        if (result.status === "completed") {
+          uid.value = result.uid;
+          notice.success({ title: "登录成功", duration: 1000 });
+          confirm();
+        } else if (result.status === "error") {
+          showError(new Error(result.failReason));
+        } else {
+          text.value = result.res || "等待扫码";
+          interval = setTimeout(poll, 2000);
+        }
+      } catch (error) {
+        showError(error);
+      }
+    };
+    interval = setTimeout(poll, 2000);
+  } catch (error) {
+    showError(error);
+  }
 };
+
+const cancel = () => {
+  generation++;
+  clearLoginInterval();
+  if (id.value) void biliApi.loginCancel(id.value).catch(() => {});
+  id.value = "";
+};
+onUnmounted(cancel);
 
 const close = () => {
   showModal.value = false;
@@ -93,8 +114,7 @@ watch(
     if (showModal.value) {
       onOpen();
     } else {
-      clearLoginInterval();
-      biliApi.loginCancel(id.value);
+      cancel();
       emits("close");
     }
   },

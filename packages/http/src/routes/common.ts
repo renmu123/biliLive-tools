@@ -5,18 +5,37 @@ import { default as checkDiskSpace } from "check-disk-space";
 
 import Router from "@koa/router";
 import semver from "semver";
+import { z } from "zod";
 import { uuid } from "@biliLive-tools/shared/utils/index.js";
 import { readXmlTimestamp, parseMeta } from "@biliLive-tools/shared/task/video.js";
 import { genTimeData } from "@biliLive-tools/shared/danmu/hotProgress.js";
 import { parseDanmu } from "@biliLive-tools/shared/danmu/index.js";
 import { statisticsService, recordHistoryService } from "@biliLive-tools/shared/db/index.js";
 import recorderService from "../services/recorder.js";
+import { streamVideoFile } from "../services/videoFile.js";
+import { MONITOR_ROOM_SIZES, MONITOR_ROOM_STAT_KEY } from "../types/monitorRoom.js";
 
 import { config, handler, appConfig, fileCache } from "../index.js";
 import { container } from "../index.js";
 
 const router = new Router({
   prefix: "/common",
+});
+
+const monitorRoomLayoutSchema = z.object({
+  manageButtonVisible: z.boolean().default(true),
+  hideTitleBar: z.boolean().default(false),
+  rooms: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        size: z.enum(MONITOR_ROOM_SIZES),
+        muted: z.boolean().default(true),
+        volume: z.number().min(0).max(1).default(0.7),
+      }),
+    )
+    .max(9)
+    .refine((rooms) => new Set(rooms.map((room) => room.id)).size === rooms.length),
 });
 
 router.get("/version", (ctx) => {
@@ -152,6 +171,37 @@ router.get("/statistics", async (ctx) => {
     recordingNum,
     recorderNum,
   };
+});
+
+router.get("/monitor-room", (ctx) => {
+  const saved = statisticsService.query(MONITOR_ROOM_STAT_KEY);
+  if (!saved) {
+    ctx.body = { payload: null };
+    return;
+  }
+
+  try {
+    const layout = monitorRoomLayoutSchema.parse(JSON.parse(saved.value));
+    ctx.body = { payload: layout };
+  } catch {
+    ctx.status = 500;
+    ctx.body = "监控室配置无效";
+  }
+});
+
+router.put("/monitor-room", (ctx) => {
+  const result = monitorRoomLayoutSchema.safeParse(ctx.request.body);
+  if (!result.success) {
+    ctx.status = 400;
+    ctx.body = "监控室配置无效";
+    return;
+  }
+
+  statisticsService.addOrUpdate({
+    where: { stat_key: MONITOR_ROOM_STAT_KEY },
+    create: { stat_key: MONITOR_ROOM_STAT_KEY, value: JSON.stringify(result.data) },
+  });
+  ctx.body = { payload: result.data };
 });
 
 router.get("/exportLogs", async (ctx) => {
@@ -314,67 +364,7 @@ router.get("/video/:videoId", async (ctx) => {
     return;
   }
 
-  // 获取文件扩展名并确定正确的Content-Type
-  const extname = path.extname(videoPath).toLowerCase();
-  let contentType = "video/mp4"; // 默认类型
-
-  // 设置不同格式的Content-Type
-  switch (extname) {
-    case ".mp4":
-      contentType = "video/mp4";
-      break;
-    case ".flv":
-      contentType = "video/x-flv";
-      break;
-    case ".m4s":
-      contentType = "video/iso.segment";
-      break;
-    case ".ts":
-      contentType = "video/mp2t";
-      break;
-    case ".mkv":
-      contentType = "video/x-matroska";
-      break;
-    case ".webm":
-      contentType = "video/webm";
-      break;
-    default:
-      contentType = "application/octet-stream"; // 未知类型默认为二进制流
-      break;
-  }
-
-  const stat = await fs.stat(videoPath);
-  const fileSize = stat.size;
-  const range = ctx.headers.range;
-
-  if (range) {
-    const parts = range.replace(/bytes=/, "").split("-");
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-    const chunksize = end - start + 1;
-    const file = fs.createReadStream(videoPath, { start, end });
-    const head = {
-      "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-      "Accept-Ranges": "bytes",
-      "Content-Length": chunksize,
-      "Content-Type": contentType,
-    };
-    ctx.res.writeHead(206, head);
-    ctx.body = file;
-  } else {
-    const MAX_CHUNK_SIZE = 1024 * 1024 * 1; // 1MB
-    const head = {
-      "Content-Length": MAX_CHUNK_SIZE,
-      "Content-Type": contentType,
-      "Content-Range": `bytes 0-${Math.min(MAX_CHUNK_SIZE - 1, fileSize - 1)}/${fileSize}`,
-      "Accept-Ranges": "bytes",
-    };
-    ctx.res.writeHead(206, head);
-    const start = 0;
-    const end = Math.min(MAX_CHUNK_SIZE - 1, fileSize - 1);
-    const file = fs.createReadStream(videoPath, { start, end });
-    ctx.body = file;
-  }
+  await streamVideoFile(ctx, videoPath);
 });
 
 router.post("/parseDanmu", async (ctx) => {

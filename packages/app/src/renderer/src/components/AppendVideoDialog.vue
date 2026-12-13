@@ -13,6 +13,15 @@
       <div>
         <p>续传只会增加分p，不会对稿件进行编辑</p>
         <div class="haeder" style="display: flex; gap: 10px; align-items: center">
+          <div class="search">
+            <n-input
+              v-model:value="keyword"
+              placeholder="搜索稿件标题"
+              clearable
+              @keyup.enter="search"
+            />
+            <n-button type="primary" @click="search">搜索</n-button>
+          </div>
           <n-pagination
             v-model:page="page"
             :page-count="pageCount"
@@ -73,6 +82,7 @@ const list = ref<
 
 const page = ref(1);
 const pageCount = ref(1);
+const keyword = ref("");
 
 watch(
   () => page.value,
@@ -80,6 +90,15 @@ watch(
     getArchives();
   },
 );
+
+const search = () => {
+  console.log("search", page.value, keyword.value);
+  if (page.value === 1) {
+    getArchives();
+  } else {
+    page.value = 1;
+  }
+};
 
 const getArchives = async () => {
   const uid = appConfig.value.uid;
@@ -94,10 +113,11 @@ const getArchives = async () => {
     {
       pn: page.value,
       ps: 20,
+      keyword: keyword.value.trim() || undefined,
     },
     uid,
   );
-  pageCount.value = Math.ceil(data.page.count / data.page.ps);
+  pageCount.value = Math.max(1, Math.ceil(data.page.count / data.page.ps));
 
   list.value = data.arc_audits;
 };
@@ -123,6 +143,14 @@ const selectMedia = (item) => {
 </script>
 
 <style scoped lang="less">
+.search {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 240px;
+  flex-shrink: 0;
+}
+
 .footer {
   text-align: right;
   .btn + .btn {
@@ -162,6 +190,9 @@ const selectMedia = (item) => {
     }
     .haeder {
       flex-wrap: wrap;
+    }
+    .search {
+      width: 100%;
     }
   }
 }

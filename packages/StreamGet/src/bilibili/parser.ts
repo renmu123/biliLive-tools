@@ -6,7 +6,13 @@ import { PlatformParser } from "../types.js";
 import type { RequestOptions, LiveInfo, SourceInfo, StreamInfo } from "../types.js";
 import { ParseError } from "../errors.js";
 import { HttpClient } from "../http.js";
-import { getRoomInit, getRoomBaseInfo, getStatusInfoByUIDs, getRoomPlayInfo } from "./api.js";
+import {
+  getRoomInit,
+  getRoomBaseInfo,
+  getRoomInfo,
+  getMasterInfo,
+  getRoomPlayInfo,
+} from "./api.js";
 
 export class BilibiliParser extends PlatformParser<number> {
   readonly platform = "bilibili";
@@ -40,26 +46,26 @@ export class BilibiliParser extends PlatformParser<number> {
       // 获取房间初始信息
       const roomInit = await getRoomInit(this.httpClient, roomIdNum);
 
-      // 获取详细状态信息
-      const statusInfo = await getStatusInfoByUIDs(this.httpClient, [roomInit.uid]);
-      const status = statusInfo[roomInit.uid];
+      // 获取房间详情和主播信息
+      const roomInfo = await getRoomInfo(this.httpClient, roomInit.room_id);
 
-      if (status) {
-        const liveStartTime = new Date(status.live_time * 1000);
+      if (roomInfo) {
+        const master = await getMasterInfo(this.httpClient, roomInit.uid);
+        const liveStartTime = new Date(roomInit.live_time * 1000);
         return {
           platform: this.platform,
           roomId,
           living: roomInit.live_status === 1 && !roomInit.encrypted,
-          title: status.title,
-          owner: status.uname,
-          avatar: status.face,
-          cover: status.cover_from_user,
+          title: roomInfo.title,
+          owner: master.info.uname,
+          avatar: master.info.face,
+          cover: roomInfo.user_cover,
           liveStartTime,
           area: "",
           // 平台特定字段
           // uid: roomInit.uid,
           // shortId: roomInit.short_id,
-          // online: status.online,
+          // online: roomInfo.online,
         };
       } else {
         // 如果获取不到状态信息，尝试使用 getRoomBaseInfo

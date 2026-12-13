@@ -266,7 +266,7 @@ describe("DouyuQrcodeLogin", () => {
     expect(vi.mocked(sendNotify).mock.calls[1][1]).toContain("预计已过期");
   });
 
-  it("严格超过四天才刷新，合并所有返回 Cookie 并只更新更新时间", async () => {
+  it("严格超过四天才刷新，合并所有返回 Cookie 并重置创建时间和更新时间", async () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
     writeDouyuUser({
       uid: 1,
@@ -295,7 +295,7 @@ describe("DouyuQrcodeLogin", () => {
     const [url, options] = fetchMock.mock.calls[0];
     expect(new URL(url).searchParams.get("client_id")).toBe("1");
     expect(options.headers.Cookie).toBe("dy_did=device; LTP0=passport");
-    expect(readDouyuUser(1)).toMatchObject({ createdAt: 1000, updatedAt: threshold + 1 });
+    expect(readDouyuUser(1)).toMatchObject({ createdAt: threshold + 1, updatedAt: threshold + 1 });
     expect(readDouyuUser(1)?.loginCookies).toEqual({
       passport: "dy_did=device; LTP0=passport",
       main: "acf_uid=1; old=keep; token=new; extra=value",

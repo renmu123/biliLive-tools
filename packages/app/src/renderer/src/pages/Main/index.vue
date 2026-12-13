@@ -1,8 +1,8 @@
 <template>
   <n-space vertical>
-    <n-layout :has-sider="!isMobile" class="layout" position="absolute">
+    <n-layout :has-sider="!isMobile && !hideNavigation" class="layout" position="absolute">
       <n-layout-sider
-        v-if="!isMobile"
+        v-if="!isMobile && !hideNavigation"
         bordered
         collapse-mode="width"
         :collapsed-width="64"
@@ -37,7 +37,7 @@
       </n-layout-sider>
 
       <n-layout :class="['main-container', route.name, { mobile: isMobile }]">
-        <div v-if="isMobile" class="mobile-header">
+        <div v-if="isMobile && !hideNavigation" class="mobile-header">
           <n-button quaternary class="mobile-menu-trigger" @click="mobileMenuVisible = true">
             <template #icon>
               <n-icon size="36">
@@ -136,6 +136,10 @@ const appConfig = useAppConfig();
 const { userInfo } = storeToRefs(useUserInfoStore());
 
 const route = useRoute();
+const hideNavigation = computed(
+  () =>
+    route.name === "MonitorRoom" || route.name === "VideoPlayer" || route.name === "DanmakuPreview",
+);
 const activeKey = ref("Home");
 activeKey.value = route.name as string;
 const collapsed = useStorage("collapsed", false);
@@ -608,6 +612,25 @@ initChanglog();
     margin-right: 10px;
     & > .n-layout-scroll-container {
       padding-right: 0px;
+    }
+  }
+
+  &.MonitorRoom {
+    margin: 0;
+
+    & > .n-layout-scroll-container {
+      padding-right: 0;
+      overflow: hidden;
+    }
+  }
+
+  &.VideoPlayer,
+  &.DanmakuPreview {
+    margin: 0;
+
+    & > .n-layout-scroll-container {
+      padding: 0;
+      overflow: hidden;
     }
   }
 }

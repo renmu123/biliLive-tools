@@ -80,20 +80,19 @@
 
 ## Server酱
 
-Server酱支持免费推送信息到手机微信，免费账户有限制。
+Server酱支持免费推送信息到手机微信，免费账户有限制。已支持 Server酱 Turbo、Server酱³ 与 Server酱 Max（`scx-`）。
 
 ### 配置步骤
 
-1. 访问 [Server酱官网](https://sct.ftqq.com/)
-2. 微信扫码登录
-3. 获取 SendKey
-4. 在软件中填入 SendKey
+1. 访问 [Server酱官网](https://sct.ftqq.com/) 或 [Server酱 Max 文档](https://doc.max.ft07.com/)
+2. 登录并获取 SendKey（支持 `SCT`、`sctp`、`scx-` 前缀）
+3. 在软件中填入 SendKey
 
 ### 配置项
 
-| 配置项  | 说明           |
-| ------- | -------------- |
-| SendKey | Server酱的密钥 |
+| 配置项  | 说明                                                                |
+| ------- | ------------------------------------------------------------------- |
+| SendKey | Server酱的密钥（自动识别 Turbo / Server酱³ / Server酱 Max SendKey） |
 
 ### 使用限制
 

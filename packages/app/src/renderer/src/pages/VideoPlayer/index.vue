@@ -19,7 +19,7 @@
       <Artplayer
         ref="playerRef"
         :option="playerOptions"
-        :plugins="['ass', 'danmuku']"
+        :plugins="['ass', 'danmuku', 'sc']"
         @ready="handlePlayerReady"
       />
     </div>
@@ -58,6 +58,12 @@ const danmaId = computed(() =>
 
 const playerOptions = computed(() => ({
   fullscreen: true,
+  autoplay: true,
+  plugins: {
+    danmuku: {
+      heatmapEnable: true,
+    },
+  },
 }));
 
 const syncPlayerSource = async () => {
@@ -86,6 +92,7 @@ const syncDanmaSource = async () => {
   if (data.danmaType === "xml") {
     const danmuku = Array.isArray(data.content) ? data.content : [];
     await playerRef.value?.switchDanmuku(danmuku);
+    playerRef.value?.switchSC(data.sc ?? []);
     return;
   }
 
@@ -103,7 +110,7 @@ const loadVideo = async () => {
   loading.value = true;
   try {
     videoUrl.value = await commonApi.getVideo(videoId.value);
-    // await syncPlayerSource();
+    await syncPlayerSource();
   } catch (error: any) {
     videoUrl.value = "";
     notice.error({

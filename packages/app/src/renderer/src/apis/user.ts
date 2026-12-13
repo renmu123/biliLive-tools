@@ -11,6 +11,7 @@ export const getUserList = async (): Promise<
     name: string;
     face?: string;
     expires: number;
+    platform?: BiliUser["platform"];
   }[]
 > => {
   const res = await request.get(`/user/list`);
@@ -85,6 +86,10 @@ const importSingle = async (user: BiliUser) => {
   return res.data;
 };
 
+const importCookie = async (uid: number, cookie: string) => {
+  await request.post("/user/import_cookie", { uid, cookie });
+};
+
 const userApi = {
   getList: getUserList,
   refresh,
@@ -95,6 +100,7 @@ const userApi = {
   exportSingle,
   importAll,
   importSingle,
+  importCookie,
 };
 
 export default userApi;

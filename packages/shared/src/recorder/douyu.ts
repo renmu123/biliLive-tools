@@ -321,7 +321,7 @@ export const validateDouyuUser = async (uid: number): Promise<boolean> => {
 
 const refreshRequests = new Map<number, Promise<void>>();
 
-/** 刷新主站 Cookie，保留本次登录记录的创建时间。 */
+/** 刷新主站 Cookie，成功后重置创建时间和更新时间。 */
 export const refreshDouyuUser = (uid: number): Promise<void> => {
   const pending = refreshRequests.get(uid);
   if (pending) return pending;
@@ -365,12 +365,14 @@ const refreshDouyuUserInternal = async (uid: number) => {
   const cookie = mergeCookies(user.loginCookies.main, response.headers);
   if (Number(parseCookie(cookie).acf_uid) !== uid) throw new Error("斗鱼刷新账号 UID 不匹配");
   const users = appConfig.get("douyuUser") || {};
+  const now = Date.now();
 
   users[uid] = encrypt(
     JSON.stringify({
       ...user,
       loginCookies: { ...user.loginCookies, main: cookie },
-      updatedAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
     }),
     getPassKey(),
   );

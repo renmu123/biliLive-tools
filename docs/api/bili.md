@@ -20,7 +20,7 @@
 
 ### 创建二维码登录
 
-创建一个 B 站 TV 端二维码登录会话。
+创建一个 B 站 Web 端二维码登录会话。
 
 **接口地址：** `POST /bili/login`
 
@@ -34,6 +34,8 @@
 ```
 
 将 `url` 生成二维码并由 B 站 App 扫码。之后使用 `id` 轮询登录结果；成功后账号会自动保存，可通过 [用户 API](./user.md) 查询。
+
+使用 `passport.bilibili.com/x/passport-login/web/qrcode/generate` 生成二维码，通过同路径下的 `poll` 接口查询扫码状态。保存 Web Cookie，不要求 access token；过期后重新扫码登录。
 
 ### 轮询登录状态
 

@@ -36,7 +36,7 @@ import { musicDetect } from "@biliLive-tools/shared/musicDetector/index.js";
 import { fileCache, appConfig } from "../index.js";
 
 import type { DanmuPreset, DanmaOptions } from "@biliLive-tools/types";
-import type { DetectionConfig } from "music-segment-detector";
+import type { MusicDetectionConfig as DetectionConfig } from "@biliLive-tools/types/musicDetection.js";
 
 const router = new Router({
   prefix: "/task",
@@ -447,7 +447,7 @@ router.post("/addExtraVideoTask", async (ctx) => {
     filePath: string;
     partName: string;
   };
-  biliApi.addExtraVideoTask(taskId, filePath, partName);
+  await biliApi.addExtraVideoTask(taskId, filePath, partName);
   ctx.body = { code: 0 };
 });
 

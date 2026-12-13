@@ -315,7 +315,6 @@ export const APP_DEFAULT_CONFIG: AppConfig = {
       enableSearch: true,
       maxInputLength: 300,
       enableStructuredOutput: true,
-      lyricOptimize: true,
     },
     songLyricOptimize: {
       modelId: "",
@@ -362,7 +361,6 @@ export const APP_DEFAULT_CONFIG: AppConfig = {
     checkInterval: 600,
     minUploadInterval: 0,
     accountAutoCheck: true,
-    useBCutAPI: false,
     useUploadPartPersistence: true,
   },
   recorder: {

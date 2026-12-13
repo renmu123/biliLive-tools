@@ -99,11 +99,11 @@ const renderTemplate = (
 /**
  * 通过Server酱发送通知
  */
-export function sendByServer(title: string, desp: string, options: NotificationServerConfig) {
+export async function sendByServer(title: string, desp: string, options: NotificationServerConfig) {
   if (!options.key) {
     throw new Error("Server酱key不能为空");
   }
-  scSend(options.key, title, desp);
+  return await scSend(options.key, title, desp);
 }
 
 /**

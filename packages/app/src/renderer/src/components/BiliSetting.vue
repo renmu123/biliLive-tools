@@ -3,7 +3,7 @@
   <div>
     <n-form ref="formRef" :label-width="labelWidth" label-placement="left" label-align="right">
       <n-form-item v-if="!isEditOnlyMode" label="预设">
-        <n-select v-model:value="presetId" :options="uploaPresetsOptions" />
+        <n-select v-model:value="presetId" :options="uploaPresetsOptions" filterable />
       </n-form-item>
       <n-divider v-if="!isEditOnlyMode" />
 
@@ -214,7 +214,7 @@
         <template #label>
           <Tip
             text="联合投稿"
-            tip="每次加载预设后清空联合投稿合作者（不保存到配置文件），必剪接口无法使用"
+            tip="每次加载预设后清空联合投稿合作者（不保存到配置文件）"
           ></Tip>
         </template>
         <div class="staff-section">

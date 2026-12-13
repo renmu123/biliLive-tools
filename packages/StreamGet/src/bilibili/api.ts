@@ -42,6 +42,7 @@ export async function getRoomInfo(http: HttpClient, roomIdOrShortId: number) {
       description: string;
       title: string;
       user_cover: string;
+      parent_area_name: string;
       live_status: LiveStatus;
       live_time: string; // YYYY-MM-DD HH:mm:ss
       pk_status: number;
@@ -102,34 +103,6 @@ export async function getRoomBaseInfo<RoomId extends number>(http: HttpClient, r
   assert(response.code === 0, `Unexpected resp, code ${response.code}, msg ${response.message}`);
 
   return response.data.by_room_ids;
-}
-
-export async function getStatusInfoByUIDs<UID extends number>(http: HttpClient, userIds: UID[]) {
-  const url = new URL("http://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids");
-  url.searchParams.set("uids[]", userIds.join(","));
-
-  const response = await http.get<
-    BilibiliResp<
-      Record<
-        UID,
-        {
-          title: string;
-          uname: string;
-          face: string;
-          live_status: LiveStatus;
-          cover_from_user: string;
-          live_time: number;
-          online: number;
-          room_id: number;
-          short_id: number;
-        }
-      >
-    >
-  >(url.toString());
-
-  assert(response.code === 0, `Unexpected resp, code ${response.code}, msg ${response.message}`);
-
-  return response.data;
 }
 
 export async function getPlayURL(

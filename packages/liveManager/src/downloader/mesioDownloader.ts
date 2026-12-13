@@ -6,6 +6,20 @@ import { DEFAULT_USER_AGENT } from "./index.js";
 import { StreamManager, getMesioPath } from "../index.js";
 import { IDownloader, MesioRecorderOptions, Segment } from "./IDownloader.js";
 
+/**
+ * mesio 卡流判定时长（需 mesio >= 0.9.0）。
+ * manager.ts 的短录制阈值为 12 秒，且 mesioDownloader.stop() 内还有 2 秒固定等待
+ * 才会发出 RecordStop；这里取 8 秒，8s 卡流 + 2s 收尾约 10s，才能落在阈值内。
+ */
+const MESIO_STALL_TIMEOUT = "8s";
+
+/**
+ * 启动阶段超时（单位：秒）。stall watchdog 只在拿到流之后生效，
+ * 连接建立或首次拉取 playlist 挂起时仍按 mesio 默认的 30s/15s 等待，
+ * 会直接越过 12 秒短录制阈值，因此一并压到 8 秒。
+ */
+const MESIO_STARTUP_TIMEOUT = "8";
+
 class MesioCommand extends EventEmitter {
   private _input: string = "";
   private _output: string = "";
@@ -41,10 +55,11 @@ class MesioCommand extends EventEmitter {
     args.push(...this._inputOptions);
 
     // Add output target
+    // 使用 `--flag=value` 形式，值以 `-` 开头时 clap 不会将其解析为选项
     if (this._output) {
       const { dir, name } = path.parse(this._output);
-      args.push("-o", dir);
-      args.push("-n", name);
+      args.push(`--output-dir=${dir}`);
+      args.push(`--name=${name}`);
     }
     // args.push("-v");
 
@@ -52,7 +67,6 @@ class MesioCommand extends EventEmitter {
     if (this._input) {
       args.push(this._input);
     }
-
     return args;
   }
 
@@ -97,7 +111,11 @@ class MesioCommand extends EventEmitter {
   kill(): void {
     if (this.process) {
       this.process.stdin?.write("q");
-      this.process.stdin?.end();
+    }
+  }
+  cut(): void {
+    if (this.process) {
+      this.process.stdin?.write("s\n");
     }
   }
 }
@@ -183,7 +201,23 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
   }
 
   createCommand() {
-    const inputOptions = [...this.inputOptions, "--fix", "--disable-log-file"];
+    const inputOptions = [
+      ...this.inputOptions,
+      "--fix",
+      "--disable-log-file",
+      // mesio 默认 60s(HLS)/90s(FLV) 才判定卡流，远大于 12s 的短录制阈值；
+      // 压到 8s 后加上 stop() 的 2s 收尾，才能在阈值内完成 RecordStop 并触发短录制计数
+      "--flv-stall-timeout",
+      MESIO_STALL_TIMEOUT,
+      "--hls-max-stall",
+      MESIO_STALL_TIMEOUT,
+      // 启动阶段（连接、首次拉取 playlist）stall watchdog 尚未生效，
+      // 默认 30s/15s 会直接越过阈值，压到 8 秒让启动失败也能计入短录制
+      "--connect-timeout",
+      MESIO_STARTUP_TIMEOUT,
+      "--hls-playlist-fetch-timeout",
+      MESIO_STARTUP_TIMEOUT,
+    ];
     if (this.proxy) {
       try {
         const { protocol, username, password, origin, search, pathname } = new URL(this.proxy);
@@ -262,6 +296,8 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
   }
 
   public cut(): void {
-    throw new Error("Mesio downloader does not support cut operation.");
+    if (this.command) {
+      this.command.cut();
+    }
   }
 }

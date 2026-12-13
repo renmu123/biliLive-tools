@@ -639,6 +639,8 @@ export type SyncConfig = {
 };
 
 // 全局配置
+export type SongRecognizeMode = "name" | "lyrics";
+
 export interface AppConfig {
   logLevel: any;
   /** 允许自定义可执行文件地址 */
@@ -802,7 +804,7 @@ export interface AppConfig {
     vendors: {
       id: string;
       // 供应商
-      provider: "aliyun" | "openai" | "ffmpeg";
+      provider: "aliyun" | "openai" | "deepseek" | "ffmpeg";
       // 命名，不能重复
       name: string;
       // apiKey
@@ -830,7 +832,6 @@ export interface AppConfig {
       enableSearch: boolean;
       maxInputLength: number;
       enableStructuredOutput?: boolean;
-      lyricOptimize: boolean;
     };
     // 歌词优化配置
     songLyricOptimize: {
@@ -870,8 +871,6 @@ export interface AppConfig {
     minUploadInterval: number;
     /** 账号授权自动更新 */
     accountAutoCheck: boolean;
-    /** 使用必剪api */
-    useBCutAPI: boolean;
     /** 上传分p持久化 */
     useUploadPartPersistence: boolean;
   };
@@ -1185,9 +1184,9 @@ export interface BiliUser {
     [key: string]: any;
   };
   expires: number;
-  accessToken: string;
-  refreshToken: string;
-  platform: "TV";
+  accessToken?: string;
+  refreshToken?: string;
+  platform: "TV" | "Web";
 }
 
 export interface DouyuLoginCookies {
@@ -1274,6 +1273,8 @@ export interface GlobalConfig {
   defaultBililiveRecorderPath: string;
   defaultAudioWaveformPath: string;
   defaultDanmakuFactoryPath: string;
+  /** 随程序部署的 YAMNet 模型，不受自定义二进制路径开关影响 */
+  defaultYamnetModelPath?: string;
   version: string;
   userDataPath: string;
 }
