@@ -63,11 +63,11 @@ export function add(data: Parameters<typeof videoSubService.add>[0]) {
     platform: data.platform,
     subId: data.subId,
   });
-  if (!item) {
-    return videoSubService.add(data);
-  } else {
-    throw new Error("已存在相同订阅");
-  }
+  if (item) throw new Error("已存在相同订阅");
+
+  const id = Number(videoSubService.add(data));
+  void check(id).catch((error) => logger.error(`初始化订阅${data.name}失败`, error));
+  return id;
 }
 
 /**
@@ -266,91 +266,51 @@ async function downloadHuyaVideo(videoId: string, item: VideoSubItem) {
   });
 }
 
-async function runDouyuTask(item: VideoSubItem) {
+async function getReplayIds(item: VideoSubItem) {
+  if (item.platform === "huya") {
+    const replayList = await huya.parseReplayList(item.subId);
+    return replayList.slice(0, 1).map((video) => String(video.vid));
+  }
+  if (item.platform !== "douyu") throw new Error("不支持的平台");
+
   const replayList = await video.getReplayList({
     up_id: item.subId,
     page: 1,
     limit: 1,
   });
-  const downloadVideos = videoSubDataService
-    .list({
-      platform: "douyu",
-      subId: item.subId,
-    })
-    .map((item) => item.videoId);
-
-  let videoIds: string[] = [];
+  const videoIds = new Set<string>();
   for (const replay of replayList.list) {
     for (const { hash_id } of replay.video_list) {
       const videos = await video.getVideos(hash_id, item.subId);
-      videoIds.push(...videos.list.map((item) => item.hash_id));
+      for (const segment of videos.list) videoIds.add(segment.hash_id);
     }
   }
-  videoIds = Array.from(new Set(videoIds));
-  videoIds = videoIds.filter((id) => !downloadVideos.includes(id));
-
-  for (const videoId of videoIds) {
-    videoSubDataService.add({
-      subId: item.subId,
-      platform: "douyu",
-      videoId,
-      completed: 1,
-      retry: 0,
-    });
-    try {
-      await downloadDouyuVideo(videoId, item);
-    } catch (error) {
-      logger.error(`下载视频${videoId}失败`, error);
-      // await deleteData(videoId);
-      throw error;
-    }
-  }
-}
-
-async function runHuyaTask(item: VideoSubItem) {
-  // 获取虎牙回放列表
-  const replayList = await huya.parseReplayList(item.subId);
-
-  // 获取已下载的视频ID列表
-  const downloadVideos = videoSubDataService
-    .list({
-      platform: "huya",
-      subId: item.subId,
-    })
-    .map((item) => String(item.videoId));
-
-  // 过滤出未下载的视频
-  const videoIds = replayList
-    .slice(0, 1)
-    .map((video) => String(video.vid))
-    .filter((id) => !downloadVideos.includes(id));
-
-  // 下载新视频
-  for (const videoId of videoIds) {
-    videoSubDataService.add({
-      subId: item.subId,
-      platform: "huya",
-      videoId,
-      completed: 1,
-      retry: 0,
-    });
-
-    try {
-      await downloadHuyaVideo(videoId, item);
-    } catch (error) {
-      logger.error(`下载虎牙视频${videoId}失败`, error);
-      throw error;
-    }
-  }
+  return [...videoIds];
 }
 
 async function runTask(item: VideoSubItem) {
-  if (item.platform === "douyu") {
-    await runDouyuTask(item);
-  } else if (item.platform === "huya") {
-    await runHuyaTask(item);
-  } else {
-    throw new Error("不支持的平台");
+  // 首次成功检查只记录基线。即使列表为空也更新时间，失败则留待下次重试。
+  const baseline = item.lastRunTime === 0;
+  const videoIds = await getReplayIds(item);
+  const { platform, subId } = item;
+  const recorded = new Set(videoSubDataService.list({ platform, subId }).map((row) => row.videoId));
+  const download = platform === "douyu" ? downloadDouyuVideo : downloadHuyaVideo;
+  for (const videoId of videoIds) {
+    if (recorded.has(videoId)) continue;
+    videoSubDataService.add({
+      subId,
+      platform,
+      videoId,
+      completed: baseline ? 0 : 1,
+      retry: 0,
+    });
+    if (baseline) continue;
+    try {
+      await download(videoId, item);
+    } catch (error) {
+      logger.error(`下载视频${videoId}失败`, error);
+      throw error;
+    }
   }
 
   // 更新订阅时间
@@ -361,14 +321,11 @@ async function runTask(item: VideoSubItem) {
 }
 
 export async function check(id: number) {
-  // 根据间隔时间检查，下载完成后将数据存到数据库
-  const item = videoSubService.query({
-    id,
-  });
+  const item = videoSubService.query({ id });
   if (!item) {
     throw new Error("不存在的订阅");
   }
-  if (!appConfig?.data?.video?.subSavePath) {
+  if (item.lastRunTime && !appConfig?.data?.video?.subSavePath) {
     throw new Error("请先设置下载路径");
   }
   await runItem(item);
@@ -405,22 +362,26 @@ function runItem(item: VideoSubItem) {
   return run;
 }
 
-export function checkAll() {
-  if (globalScanPromise) return globalScanPromise;
+function getScanItems() {
+  const items = videoSubService.list().filter((item) => item.enable);
+  if (!items.length || appConfig?.data?.video?.subSavePath) return items;
+
+  // 未设置下载目录时，仍可为首次检查失败的订阅补建基线。
+  const pending = items.filter((item) => item.lastRunTime === 0);
+  if (!pending.length) throw new Error("请先设置下载路径");
+  return pending;
+}
+
+function runCheckAll(items: VideoSubItem[]) {
   globalScanPromise = Promise.resolve().then(async () => {
     try {
-      const needCheckItems = videoSubService.list().filter((item) => item.enable);
-      if (needCheckItems.length !== 0) {
-        const savePath = appConfig?.data?.video?.subSavePath;
-        if (!savePath) {
-          throw new Error("请先设置下载路径");
-        }
-        await fs.ensureDir(savePath);
+      if (items.some((item) => item.lastRunTime)) {
+        await fs.ensureDir(appConfig.data.video.subSavePath);
       }
 
-      for (const item of needCheckItems) {
+      for (const item of items) {
         try {
-          await runItem(item);
+          await check(item.id);
         } catch (error) {
           logger.error(`订阅${item.name}失败`, error);
         }
@@ -433,12 +394,13 @@ export function checkAll() {
   return globalScanPromise;
 }
 
+export async function checkAll() {
+  return globalScanPromise ?? runCheckAll(getScanItems());
+}
+
 export function startCheckAll() {
   if (globalScanPromise) return false;
-  if (videoSubService.list().some((item) => item.enable) && !appConfig?.data?.video?.subSavePath) {
-    throw new Error("请先设置下载路径");
-  }
-  void checkAll().catch((error) => logger.error("手动检查订阅失败", error));
+  void runCheckAll(getScanItems()).catch((error) => logger.error("手动检查订阅失败", error));
   return true;
 }
 
