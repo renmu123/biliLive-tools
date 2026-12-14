@@ -4,6 +4,7 @@ import axios from "axios";
 import pLimit from "p-limit";
 
 import { Client, TvQrcodeLogin, WebQrcodeLogin, WebVideoUploader, utils } from "@renmu/bili-api";
+import { getRoomIdFromURL, resolveShortURL } from "@bililive-tools/bilibili-recorder/url.js";
 import { parseBiliCookie } from "../biliLogin.js";
 import M3U8Downloader from "@renmu/m3u8-downloader";
 import { appConfig } from "../config.js";
@@ -239,9 +240,11 @@ function login() {
   return web.login();
 }
 
-async function getArchiveDetail(bvid: string, uid?: number) {
+async function getArchiveDetail(videoId: string, uid?: number) {
   const client = await createClient(uid);
-  return client.video.detail({ bvid });
+  return client.video.detail(
+    /^av\d+$/.test(videoId) ? { aid: Number(videoId.slice(2)) } : { bvid: videoId },
+  );
 }
 
 async function getPlayUrl(bvid: string, cid: number, uid?: number) {
@@ -1536,6 +1539,8 @@ export async function getStaffRemaining(uid: number) {
 }
 
 export const biliApi = {
+  resolveShortURL,
+  getRoomIdFromURL,
   getArchives,
   checkTag,
   searchTopic,

@@ -30,7 +30,10 @@
 
 ## 支持的链接
 
-`https://live.bilibili.com/房间号`
+添加直播间时，可直接粘贴以下链接。
+
+- 标准链接 `https://live.bilibili.com/房间号`
+- App 分享短链接 `https://bili2233.cn/短码`
 
 # 常见问题
 
