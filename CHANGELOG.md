@@ -4,6 +4,7 @@
 
 - B站上传：续传增加关键字搜索
 - 下载：B站视频支持字幕下载
+- B站下载和添加直播间支持分享短链 [#648](https://github.com/renmu123/biliLive-tools/pull/648)
 
 ## Bug修复
 
