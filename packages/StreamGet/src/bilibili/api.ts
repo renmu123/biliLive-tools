@@ -67,36 +67,56 @@ export async function getMasterInfo(http: HttpClient, userId: number) {
       follower_num: number;
       medal_name: string;
     }>
-  >(`http://api.live.bilibili.com/live_user/v1/Master/info?uid=${userId}`);
+  >(`https://api.live.bilibili.com/live_user/v1/Master/info?uid=${userId}`);
 
   assert(data.code === 0, `Unexpected resp, code ${data.code}, msg ${data.message}`);
 
   return data.data;
 }
 
-export async function getRoomBaseInfo<RoomId extends number>(http: HttpClient, roomId: RoomId) {
+/**
+ * getRoomBaseInfo 批量接口的原始响应条目(2026-12 实测字段)。
+ * 注意与原 get_status_info_by_uids 的字段差异：
+ * - live_time 为东八区字符串 "YYYY-MM-DD HH:mm:ss"，未开播为 "0000-00-00 00:00:00"
+ * - 封面为 cover(原 cover_from_user)、父分区为 parent_area_name(原 area_v2_parent_name)
+ * - 无 face(头像)、无 lock_till 字段
+ */
+export interface RoomBaseInfoItem {
+  room_id: number;
+  uid: number;
+  title: string;
+  uname: string;
+  /** 东八区 "YYYY-MM-DD HH:mm:ss"；未开播为 "0000-00-00 00:00:00" */
+  live_time: string;
+  live_status: LiveStatus;
+  cover: string;
+  /** 父分区名称(对应原 status 接口的 area_v2_parent_name) */
+  parent_area_name?: string;
+  area_name?: string;
+  is_encrypted: boolean;
+  lock_status?: number;
+  hidden_status?: number;
+}
+
+/**
+ * 批量查询房间基础信息(免登录、稳定，替代已风控的 get_status_info_by_uids)。
+ * 请求必须重复 room_ids 参数(room_ids=a&room_ids=b)，逗号分隔会返回 code -400；
+ * 响应 by_room_ids 以真实 room_id 为键(请求短号时键为解析后的 room_id)。
+ */
+export async function getRoomBaseInfoByRoomIds<RoomId extends number>(
+  http: HttpClient,
+  roomIds: RoomId[],
+) {
   const url = new URL("https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo");
-  url.searchParams.set("room_ids", String(roomId));
+  for (const roomId of roomIds) {
+    url.searchParams.append("room_ids", String(roomId));
+  }
   url.searchParams.set("req_biz", "web_room_componet");
 
   const response = await http.get<
     BilibiliResp<{
       by_uids: {};
-      by_room_ids: Record<
-        RoomId,
-        {
-          title: string;
-          uname: string;
-          live_time: string;
-          live_status: LiveStatus;
-          cover: string;
-          keyframe: string;
-          is_encrypted: boolean;
-          uid: number;
-          area_name: string;
-          area_id: number;
-        }
-      >;
+      by_room_ids: Record<RoomId, RoomBaseInfoItem>;
     }>
   >(url.toString());
 
