@@ -61,6 +61,7 @@
 
           <div class="help-content">
             <h3>下载</h3>
+            <p>B站视频和直播间支持直接粘贴 App 分享的 bili2233.cn 短链接。</p>
             <n-table :bordered="false" :single-line="false">
               <thead>
                 <tr>

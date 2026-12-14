@@ -1,4 +1,3 @@
-import path from "node:path";
 import mitt from "mitt";
 import {
   defaultFromJSON,
@@ -10,6 +9,7 @@ import {
 } from "@bililive-tools/manager";
 
 import { getInfo, getStream, getLiveStatus, getStrictStream } from "./stream.js";
+import { getRoomIdFromURL, isShortURL, resolveShortURL } from "./url.js";
 import DanmaClient from "./danma.js";
 
 import type {
@@ -491,13 +491,15 @@ export const provider: RecorderProvider<Record<string, unknown>> = {
   siteURL: "https://live.bilibili.com/",
 
   matchURL(channelURL) {
-    return /https?:\/\/(?:.*?\.)?bilibili.com\//.test(channelURL);
+    return isShortURL(channelURL) || !!getRoomIdFromURL(channelURL);
   },
 
   async resolveChannelInfoFromURL(channelURL) {
     if (!this.matchURL(channelURL)) return null;
 
-    const id = path.basename(new URL(channelURL).pathname);
+    const id = getRoomIdFromURL(await resolveShortURL(channelURL));
+    if (!id) throw new Error("请输入正确的 B 站直播间链接");
+
     const info = await getInfo(id);
 
     return {
