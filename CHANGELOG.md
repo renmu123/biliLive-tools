@@ -8,6 +8,7 @@
 ## Bug修复
 
 - 修复mesio录制文件名以`-`时无法录制的bug
+- 修复web环境下选择文件夹时无法进入下一级 [#645](https://github.com/renmu123/biliLive-tools/issues/645)
 
 # 4.3.0(2026.12.9)
 

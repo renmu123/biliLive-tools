@@ -196,7 +196,7 @@ const goUpDirectory = () => {
 
 // 选择文件
 const selectFile = (file: BrowserFileItem) => {
-  if (props.type === "file" && file.type === "directory") {
+  if (file.type === "directory") {
     openDirectory(file);
     return;
   }
