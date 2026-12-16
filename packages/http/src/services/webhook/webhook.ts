@@ -286,7 +286,7 @@ export class WebhookHandler {
     this.collectTasks(context.part.filePath, "handledVideo", config);
     if (processingResult.conversionSuccessful) {
       const hasNewOutput = context.part.filePath !== options.filePath;
-      await this.fileRefManager.releaseRef(
+      this.fileRefManager.releaseRef(
         options.filePath,
         hasNewOutput && config.afterConvertRemoveVideoRaw,
       );

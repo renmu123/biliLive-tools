@@ -522,7 +522,7 @@ export function createRecorderManager<
           // 录制时间差在一分钟以上
           if (recordStopTime - recordStartTime < 60 * 1000) return;
 
-          if (retryCountObj[key] > maxRetryCount) return;
+          if (retryCountObj[key] >= maxRetryCount) return;
           if (!retryCountObj[key]) {
             retryCountObj[key] = 0;
           }
