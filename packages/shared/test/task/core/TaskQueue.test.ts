@@ -83,6 +83,34 @@ describe("TaskQueue", () => {
     expect(taskQueue.list()).toEqual([latestCompletedTask, newTask]);
   });
 
+  it.each(["pending", "running", "paused"] as const)(
+    "父任务为 %s 时跳过已完成的子任务，父任务结束后恢复清理",
+    (status) => {
+      taskQueue.appConfig.getAll().task.maxNum = 3;
+      const parent = new TestTask();
+      parent.status = status;
+      const part = new TestTask();
+      part.pid = parent.taskId;
+      part.status = "completed";
+      const other = new TestTask();
+      other.status = "completed";
+      const removed = vi.fn();
+      part.on("task-removed-queue", removed);
+      for (const task of [part, parent, other]) taskQueue.addTask(task);
+
+      const next = new TestTask();
+      taskQueue.addTask(next);
+      expect(taskQueue.list()).toEqual([part, parent, next]);
+      expect(removed).not.toHaveBeenCalled();
+
+      parent.status = "completed";
+      const last = new TestTask();
+      taskQueue.addTask(last);
+      expect(taskQueue.list()).toEqual([parent, next, last]);
+      expect(removed).toHaveBeenCalledOnce();
+    },
+  );
+
   it("should not remove unfinished tasks when the maximum task count is reached", () => {
     // @ts-ignore
     taskQueue.appConfig = {

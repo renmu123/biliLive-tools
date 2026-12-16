@@ -97,10 +97,20 @@ export class TaskQueue {
     // });
 
     const maxNum = this.appConfig.getAll()?.task?.maxNum ?? 300;
-    while (this.queue.length >= maxNum) {
-      const oldestCompletedTask = this.queue.find(({ status }) => status === "completed");
-      if (!oldestCompletedTask) break;
-      this.remove(oldestCompletedTask.taskId);
+    if (this.queue.length >= maxNum) {
+      // 分 P 先于稿件入队，清理时也要保护即将入队的父任务依赖的分 P。
+      const activeTaskIds = new Set(
+        [...this.queue, task]
+          .filter(({ status }) => ["pending", "running", "paused"].includes(status))
+          .map(({ taskId }) => taskId),
+      );
+      while (this.queue.length >= maxNum) {
+        const oldestCompletedTask = this.queue.find(
+          ({ status, pid }) => status === "completed" && (!pid || !activeTaskIds.has(pid)),
+        );
+        if (!oldestCompletedTask) break;
+        this.remove(oldestCompletedTask.taskId);
+      }
     }
 
     this.queue.push(task);

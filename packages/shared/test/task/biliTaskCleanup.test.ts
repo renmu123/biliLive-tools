@@ -1,4 +1,4 @@
-import EventEmitter from "node:events";
+import EventEmitter, { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BiliupConfig } from "@biliLive-tools/types";
@@ -24,6 +24,7 @@ vi.mock("../../src/config.js", () => ({
       useUploadPartPersistence: false,
     })),
     getAll: vi.fn(() => ({
+      task: { maxNum: 2, biliUploadMaxNum: 0 },
       biliUpload: {
         minUploadInterval: 0,
       },
@@ -43,7 +44,13 @@ vi.mock("../../src/db/index.js", () => ({
   },
 }));
 
-import { BiliAddVideoTask, BiliEditVideoTask, BiliPartVideoTask } from "../../src/task/task.js";
+import { appConfig } from "../../src/config.js";
+import {
+  BiliAddVideoTask,
+  BiliEditVideoTask,
+  BiliPartVideoTask,
+  TaskQueue,
+} from "../../src/task/task.js";
 
 const mediaOptions = {} as BiliupConfig;
 
@@ -74,7 +81,7 @@ function createCompletedPartTask() {
   return { task, emitter };
 }
 
-function createUploadingPartTask() {
+function createUploadingPartTask(pid = "parent-task") {
   const emitter = new EventEmitter();
   const command = {
     emitter,
@@ -89,7 +96,7 @@ function createUploadingPartTask() {
     command as unknown as WebVideoUploader,
     {
       name: "上传视频：part",
-      pid: "parent-task",
+      pid,
       limitTime: [],
       uid: 1,
     },
@@ -129,6 +136,38 @@ describe("B站投稿任务资源清理", () => {
     vi.clearAllMocks();
     mocks.addMediaApi.mockResolvedValue({ aid: 1, bvid: "BV1" });
     mocks.editMediaApi.mockResolvedValue({ aid: 1, bvid: "BV1" });
+  });
+
+  it.each(["新增", "编辑"])("%s投稿时队列自动清理不会丢失已完成的分 P", async (mode) => {
+    const options = { name: mode, uid: 1, mediaOptions };
+    const parent =
+      mode === "新增"
+        ? new BiliAddVideoTask(options, {})
+        : new BiliEditVideoTask({ ...options, aid: 1 }, {});
+    const queue = new TaskQueue(appConfig);
+    const first = createUploadingPartTask(parent.taskId);
+    const second = createUploadingPartTask(parent.taskId);
+    for (const { task } of [first, second]) {
+      queue.addTask(task, false);
+      parent.addTask(task);
+    }
+    first.emitter.emit("completed", { cid: 1, filename: "a", title: "A" });
+
+    // 分 P 先于父任务入队，父任务入队时也可能触发清理。
+    queue.addTask(parent);
+    expect(queue.list()).toContain(first.task);
+    expect(parent.taskList).toEqual([first.task, second.task]);
+
+    const done = once(parent.emitter, "task-end");
+    second.emitter.emit("completed", { cid: 2, filename: "b", title: "B" });
+    await done;
+    const submit = mode === "新增" ? mocks.addMediaApi : mocks.editMediaApi;
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit.mock.calls[0][mode === "新增" ? 1 : 2]).toEqual([
+      first.task.completedPart,
+      second.task.completedPart,
+    ]);
+    expect(parent.status).toBe("completed");
   });
 
   it("新增投稿结束后保留分片任务历史并释放上传器", async () => {

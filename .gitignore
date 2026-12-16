@@ -18,3 +18,4 @@ docs/.vitepress/cache
 docs/.vitepress/.temp
 
 .DS_Store
+/BUGS.local.md
