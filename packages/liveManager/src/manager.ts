@@ -514,7 +514,8 @@ export function createRecorderManager<
         if (
           manager.recordRetryImmediately &&
           recorder?.liveInfo?.liveId &&
-          reason !== "manual stop"
+          reason !== "manual stop" &&
+          reason !== "remove recorder"
         ) {
           const key = `${recorder.channelId}-${recorder.liveInfo?.liveId}`;
           const recordStartTime = recorder.liveInfo?.recordStartTime.getTime() ?? 0;
