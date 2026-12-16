@@ -3,6 +3,7 @@ import Router from "@koa/router";
 import { songRecognize } from "@biliLive-tools/shared/musicDetector/index.js";
 import { subtitleRecognize } from "@biliLive-tools/shared/musicDetector/subtitle.js";
 import { getTempPath, uuid } from "@biliLive-tools/shared/utils/index.js";
+import log from "@biliLive-tools/shared/utils/log.js";
 import { addExtractAudioTask } from "@biliLive-tools/shared/task/video.js";
 import { appConfig } from "@biliLive-tools/shared/config.js";
 import type { SongRecognizeMode } from "@biliLive-tools/types";
@@ -126,10 +127,8 @@ router.post("/subtitle", async (ctx) => {
     throw new Error("请先在配置中设置字幕识别ASR模型");
   }
 
+  let tempAudioFile: string | undefined;
   try {
-    let audioFile = data.file;
-    let needCleanup = false;
-
     // 如果指定了时间范围，需要先提取音频片段
     if (data.startTime != null && data.endTime != null) {
       const cachePath = getTempPath();
@@ -145,27 +144,23 @@ router.post("/subtitle", async (ctx) => {
         audioBitrate: "192k",
       });
 
-      audioFile = await new Promise((resolve, reject) => {
-        task.on("task-end", () => {
-          resolve(task.output as string);
-        });
-        task.on("task-error", (err) => {
-          reject(err);
-        });
+      if (!task.output || task.output === data.file) {
+        throw new Error("提取音频的临时文件路径无效");
+      }
+      // 提取失败时也可能留下不完整的 MP3。
+      tempAudioFile = task.output;
+      await new Promise<void>((resolve, reject) => {
+        task.on("task-end", () => resolve());
+        task.on("task-error", ({ error }) => reject(new Error(error)));
+        task.on("task-cancel", () => reject(new Error("音频提取已取消")));
       });
-      needCleanup = true;
     }
 
-    const srt = await subtitleRecognize(audioFile, asrModelId, {
+    const srt = await subtitleRecognize(tempAudioFile ?? data.file, asrModelId, {
       offset: data.offset,
       disableCache: true,
       song: data.song,
     });
-
-    // 清理临时音频文件
-    if (needCleanup) {
-      fs.remove(audioFile);
-    }
 
     ctx.body = {
       srt,
@@ -175,6 +170,14 @@ router.post("/subtitle", async (ctx) => {
     ctx.body = {
       error: error.message || "字幕识别失败",
     };
+  } finally {
+    if (tempAudioFile) {
+      try {
+        await fs.remove(tempAudioFile);
+      } catch (error) {
+        log.warn("清理字幕识别临时音频失败", tempAudioFile, error);
+      }
+    }
   }
 });
 
