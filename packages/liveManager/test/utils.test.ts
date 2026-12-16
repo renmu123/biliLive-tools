@@ -1,8 +1,10 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  downloadImage,
   replaceExtName,
   singleton,
   getValuesFromArrayLikeFlexSpaceBetween,
@@ -23,6 +25,30 @@ import {
 import utils from "../src/utils.js";
 
 describe("utils", () => {
+  it("封面下载中断时应关闭目标文件并返回下载错误", async () => {
+    const directory = await fs.promises.mkdtemp(path.join(tmpdir(), "bililive-cover-"));
+    const createWriteStream = vi.spyOn(fs, "createWriteStream");
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]));
+      },
+      pull(controller) {
+        controller.error(new Error("下载中断"));
+      },
+    });
+    const fetchImage = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+    try {
+      await expect(
+        downloadImage("https://example.invalid", path.join(directory, "cover.jpg")),
+      ).rejects.toThrow("下载中断");
+      expect(createWriteStream.mock.results[0].value).toMatchObject({ closed: true });
+    } finally {
+      fetchImage.mockRestore();
+      createWriteStream.mockRestore();
+      await fs.promises.rm(directory, { recursive: true });
+    }
+  });
+
   // describe("asyncThrottle", () => {
   //   it("should throttle async function calls", async () => {
   //     const fn = vi.fn().mockResolvedValue(undefined);

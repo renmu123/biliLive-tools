@@ -2,6 +2,7 @@ import axios, { AxiosInstance } from "axios";
 import fs from "fs-extra";
 import FormData from "form-data";
 import logger from "../../utils/log.js";
+import { closeFileStream } from "../../utils/fileStream.js";
 
 /**
  * 阿里云ASR配置接口
@@ -546,11 +547,11 @@ export class AliyunASR {
     },
     filePath: string,
   ): Promise<string> {
+    const fileStream = fs.createReadStream(filePath);
     try {
       const fileName = filePath.split(/[/\\]/).pop() || "file";
       const key = `${policyData.upload_dir}/${fileName}`;
 
-      const fileStream = fs.createReadStream(filePath);
       const formData = new FormData();
 
       // 按照阿里云文档要求的顺序添加表单字段
@@ -578,6 +579,8 @@ export class AliyunASR {
       return `oss://${key}`;
     } catch (error) {
       this.handleRequestError("上传文件到OSS失败", error);
+    } finally {
+      await closeFileStream(fileStream);
     }
   }
 

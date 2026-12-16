@@ -1,7 +1,9 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { TypedEmitter } from "tiny-typed-emitter";
 import logger from "../utils/log.js";
+import { closeFileStream } from "../utils/fileStream.js";
 
 export interface LocalCopyOptions {
   /**
@@ -43,7 +45,7 @@ export class LocalCopy extends TypedEmitter<LocalCopyEvents> {
   private targetPath: string;
   private bufferSize: number;
   private logger: typeof logger | Console;
-  private isOperating: boolean = false;
+  private controller?: AbortController;
   private startTime: number = 0;
 
   constructor(options?: LocalCopyOptions) {
@@ -123,22 +125,19 @@ export class LocalCopy extends TypedEmitter<LocalCopyEvents> {
       preserveTimestamps?: boolean;
     },
   ): Promise<void> {
-    if (this.isOperating) {
+    if (this.controller) {
       throw new Error("复制操作正在进行中，请等待完成或先取消当前操作");
     }
 
-    // 检查源文件是否存在
-    if (!(await fs.pathExists(sourceFilePath))) {
-      const error = new Error(`源文件不存在: ${sourceFilePath}`);
-      this.logger.error(error.message);
-      this.emit("error", error);
-      throw error;
-    }
-
-    this.isOperating = true;
+    this.controller = new AbortController();
+    const { signal } = this.controller;
     this.startTime = Date.now();
 
     try {
+      if (!(await fs.pathExists(sourceFilePath))) {
+        throw new Error(`源文件不存在: ${sourceFilePath}`);
+      }
+      signal.throwIfAborted();
       // 获取文件信息
       const sourceStats = await fs.stat(sourceFilePath);
       const fileName = path.basename(sourceFilePath);
@@ -150,12 +149,10 @@ export class LocalCopy extends TypedEmitter<LocalCopyEvents> {
 
       // 检查目标文件是否存在
       if (!options?.overwrite && (await fs.pathExists(targetFilePath))) {
-        const error = new Error(`目标文件已存在: ${targetFilePath}`);
-        this.logger.error(error.message);
-        this.emit("error", error);
-        throw error;
+        throw new Error(`目标文件已存在: ${targetFilePath}`);
       }
 
+      signal.throwIfAborted();
       this.logger.info(`开始复制: ${sourceFilePath} 到 ${targetFilePath}`);
 
       // 如果文件小于缓冲区大小，直接复制
@@ -176,23 +173,32 @@ export class LocalCopy extends TypedEmitter<LocalCopyEvents> {
         });
       } else {
         // 流式复制大文件，提供进度反馈
-        await this.copyFileWithProgress(sourceFilePath, targetFilePath, sourceStats.size, fileName);
+        await this.copyFileWithProgress(
+          sourceFilePath,
+          targetFilePath,
+          sourceStats.size,
+          fileName,
+          signal,
+        );
       }
 
+      signal.throwIfAborted();
       // 保持时间戳
       if (options?.preserveTimestamps) {
         await fs.utimes(targetFilePath, sourceStats.atime, sourceStats.mtime);
       }
 
+      signal.throwIfAborted();
       const successMsg = `复制成功: ${sourceFilePath} -> ${targetFilePath}`;
       this.logger.info(successMsg);
       this.emit("success", successMsg);
     } catch (error: any) {
+      if (signal.aborted) throw error;
       this.logger.error(`复制失败: ${error.message}`);
       this.emit("error", error);
       throw error;
     } finally {
-      this.isOperating = false;
+      this.controller = undefined;
     }
   }
 
@@ -208,50 +214,41 @@ export class LocalCopy extends TypedEmitter<LocalCopyEvents> {
     targetPath: string,
     totalSize: number,
     fileName: string,
+    signal: AbortSignal,
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const readable = fs.createReadStream(sourcePath, {
-        highWaterMark: this.bufferSize,
-      });
-      const writable = fs.createWriteStream(targetPath);
-
-      let copiedBytes = 0;
-      let lastProgressTime = Date.now();
-
-      readable.on("data", (chunk) => {
-        copiedBytes += chunk.length;
-        const now = Date.now();
-        const elapsed = now - this.startTime;
-
-        // 每100ms或每个缓冲区发送一次进度更新
-        if (now - lastProgressTime >= 100 || copiedBytes === totalSize) {
-          const percentage = (copiedBytes / totalSize) * 100;
-          this.emit("progress", {
-            copied: this.formatSize(copiedBytes),
-            total: this.formatSize(totalSize),
-            speed: this.calculateSpeed(copiedBytes, elapsed),
-            elapsed: this.formatTime(elapsed),
-            percentage,
-            fileName,
-          });
-          lastProgressTime = now;
-        }
-      });
-
-      readable.on("error", (error) => {
-        reject(error);
-      });
-
-      writable.on("error", (error) => {
-        reject(error);
-      });
-
-      writable.on("finish", () => {
-        resolve();
-      });
-
-      readable.pipe(writable);
+    const readable = fs.createReadStream(sourcePath, {
+      highWaterMark: this.bufferSize,
     });
+    const writable = fs.createWriteStream(targetPath);
+
+    let copiedBytes = 0;
+    let lastProgressTime = 0;
+
+    readable.on("data", (chunk) => {
+      copiedBytes += chunk.length;
+      const now = Date.now();
+      const elapsed = now - this.startTime;
+
+      // 每100ms或每个缓冲区发送一次进度更新
+      if (now - lastProgressTime >= 100 || copiedBytes === totalSize) {
+        const percentage = (copiedBytes / totalSize) * 100;
+        this.emit("progress", {
+          copied: this.formatSize(copiedBytes),
+          total: this.formatSize(totalSize),
+          speed: this.calculateSpeed(copiedBytes, elapsed),
+          elapsed: this.formatTime(elapsed),
+          percentage,
+          fileName,
+        });
+        lastProgressTime = now;
+      }
+    });
+
+    try {
+      await pipeline(readable, writable, { signal });
+    } finally {
+      await Promise.all([closeFileStream(readable), closeFileStream(writable)]);
+    }
   }
   public cancelUpload() {
     return this.cancelCopy();
@@ -262,9 +259,9 @@ export class LocalCopy extends TypedEmitter<LocalCopyEvents> {
    * @returns 是否成功取消复制（如果没有正在进行的复制将返回false）
    */
   public cancelCopy(): boolean {
-    if (this.isOperating) {
+    if (this.controller && !this.controller.signal.aborted) {
       this.logger.info("取消复制操作");
-      this.isOperating = false;
+      this.controller.abort();
       return true;
     }
     return false;
@@ -275,7 +272,7 @@ export class LocalCopy extends TypedEmitter<LocalCopyEvents> {
    * @returns 是否正在操作
    */
   public isBusy(): boolean {
-    return this.isOperating;
+    return !!this.controller;
   }
 
   /**

@@ -440,7 +440,13 @@ export function createRecorderManager<
       recorder.on("videoFileCreated", ({ filename, cover, rawFilename }) => {
         if (recorder.saveCover && recorder?.liveInfo?.cover) {
           const coverPath = replaceExtName(filename, ".jpg");
-          downloadImage(cover ?? recorder?.liveInfo?.cover, coverPath);
+          downloadImage(cover ?? recorder?.liveInfo?.cover, coverPath).catch((error) => {
+            this.emit("RecorderDebugLog", {
+              recorder,
+              type: "common",
+              text: `保存封面失败：${error.message}`,
+            });
+          });
         }
         recorder.appendTimeline?.({
           startTime: Date.now(),
