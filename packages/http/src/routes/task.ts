@@ -18,6 +18,7 @@ import {
 import { convertXml2Ass } from "@biliLive-tools/shared/task/danmu.js";
 import {
   mergeVideos,
+  VideoMergeOutputConflictError,
   transcode,
   burn,
   readVideoMeta,
@@ -256,11 +257,17 @@ router.post("/mergeVideo", async (ctx) => {
     return;
   }
 
-  const task = await mergeVideos(inputVideos, {
-    ...options,
-    removeOrigin: false,
-  });
-  ctx.body = { taskId: task.taskId };
+  try {
+    const task = await mergeVideos(inputVideos, {
+      ...options,
+      removeOrigin: false,
+    });
+    ctx.body = { taskId: task.taskId };
+  } catch (error) {
+    if (!(error instanceof VideoMergeOutputConflictError)) throw error;
+    ctx.status = 400;
+    ctx.body = error.message;
+  }
 });
 
 router.post("/transcode", async (ctx) => {
