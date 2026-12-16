@@ -1,5 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { matchDanmaTimestamp, matchRoomId, matchTitle, matchUser } from "../../src/task/video.js";
+import {
+  buildConcatFileList,
+  matchDanmaTimestamp,
+  matchRoomId,
+  matchTitle,
+  matchUser,
+} from "../../src/task/video.js";
+
+describe("buildConcatFileList", () => {
+  it("转义目录名和文件名中的所有单引号，保留 Windows 路径分隔符", () => {
+    const file = String.raw`C:\主播's 录播\it's.mp4`;
+    expect(buildConcatFileList([file])).toBe(String.raw`file 'C:\主播'\''s 录播\it'\''s.mp4'`);
+  });
+
+  it("按输入顺序逐行写入普通路径和带单引号的路径", () => {
+    expect(buildConcatFileList(["/videos/part 1.mp4", "/videos/it's.mp4"])).toBe(
+      "file '/videos/part 1.mp4'\nfile '/videos/it'\\''s.mp4'",
+    );
+  });
+});
 
 describe("matchDanmaTimestamp", () => {
   it("should return the correct timestamp from a valid string", () => {

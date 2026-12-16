@@ -1254,6 +1254,11 @@ export const checkMergeVideos = async (
   };
 };
 
+export const buildConcatFileList = (inputFiles: string[]) => {
+  // concat 列表中，单引号需要先结束引用，在引号外转义后再恢复引用。
+  return inputFiles.map((file) => `file '${file.replaceAll("'", "'\\''")}'`).join("\n");
+};
+
 /**
  * 合并视频
  * @param inputFiles 输入文件
@@ -1287,8 +1292,7 @@ export const mergeVideos = async (
   await setFfmpegPath();
 
   const fileTxtPath = join(getTempPath(), `${uuid()}.txt`);
-  const fileTxtContent = inputFiles.map((videoFile) => `file '${videoFile}'`).join("\n");
-  await fs.writeFile(fileTxtPath, fileTxtContent);
+  await fs.writeFile(fileTxtPath, buildConcatFileList(inputFiles));
 
   const command = ffmpeg(fileTxtPath).inputOptions("-f concat").inputOptions("-safe 0");
   if (options.keepFirstVideoMeta) {
