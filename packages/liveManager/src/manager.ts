@@ -617,7 +617,7 @@ export function createRecorderManager<
       if (recorder == null) return;
       if (recorder.recordHandle != null) return;
       // 如果手动开启且需要判断限制时间，再时间限制内时，就不启动录制
-      if (!ignoreDataLimit && isBetweenTimeRange(recorder.handleTime)) return;
+      if (!ignoreDataLimit && !isBetweenTimeRange(recorder.handleTime)) return;
 
       await recorder.checkLiveStatusAndRecord({
         getSavePath(data) {
