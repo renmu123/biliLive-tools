@@ -613,8 +613,10 @@ async function biliMediaAction(
           message: options.comment,
           plat: 1,
         });
-        await sleep(5000);
-        await client.reply.top({ oid: options.aid, type: 1, action: 1, rpid: res.rpid });
+        if (options.top) {
+          await sleep(5000);
+          await client.reply.top({ oid: options.aid, type: 1, action: 1, rpid: res.rpid });
+        }
       } catch (error) {
         log.error("评论失败", error);
       }
