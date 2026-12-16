@@ -364,6 +364,7 @@ export class WebhookHandler {
         },
         {
           removeVideo: config.removeSourceAferrConvert2Mp4 ?? true,
+          autoRun: true,
         },
       );
 
@@ -481,6 +482,7 @@ export class WebhookHandler {
           removeVideo: false,
           suffix: "-后处理",
           limitTime: config.videoHandleTime,
+          autoRun: false,
         });
         context.part.filePath = output;
         conversionSuccessful = true;
@@ -800,6 +802,7 @@ export class WebhookHandler {
       removeVideo: boolean;
       suffix?: string;
       limitTime?: [string, string];
+      autoRun?: boolean;
     },
   ): Promise<string> {
     const { dir, name } = path.parse(videoFile);
@@ -825,7 +828,7 @@ export class WebhookHandler {
       savePath: dir,
       override: false,
       removeOrigin: options.removeVideo,
-      autoRun: true,
+      autoRun: options.autoRun ?? true,
     });
 
     return new Promise((resolve, reject) => {
