@@ -981,6 +981,7 @@ export const genMergeAssMp4Command = async (
  * @param {string} files.outputPath 输出文件路径
  * @param {string} files.hotProgressFilePath 高能进度条文件路径
  * @param {string} files.subtitlePath 字幕文件路径
+ * @param {string} files.sourceXmlPath 用于生成临时 ASS 的原始弹幕 XML 路径
  * @param {object} options
  * @param {boolean} options.removeOrigin 是否删除原始文件
  * @param {number} options.startTimestamp 视频录制开始的秒时间戳，默认为0
@@ -990,6 +991,7 @@ export const mergeAssMp4 = async (
   files: {
     videoFilePath: string;
     assFilePath: string | undefined;
+    sourceXmlPath?: string;
     outputPath: string;
     hotProgressFilePath: string | undefined;
     subtitlePath?: string;
@@ -1068,6 +1070,9 @@ export const mergeAssMp4 = async (
           if (assFile) {
             log.info("mergrAssMp4, remove ass origin file", assFile);
             await trashItem(assFile);
+          }
+          if (files.sourceXmlPath) {
+            await trashItem(files.sourceXmlPath);
           }
         }
         if (files.hotProgressFilePath) {
@@ -1378,6 +1383,7 @@ export const burn = async (
 
   const { videoFilePath, subtitleFilePath } = files;
   let assFilePath: string | undefined = options.ignoreDanmu ? undefined : subtitleFilePath;
+  let sourceXmlPath: string | undefined;
   let hotProgressInput: string | undefined = undefined;
   let startTimestamp = 0;
   let timestampFont: string | undefined = undefined;
@@ -1413,13 +1419,15 @@ export const burn = async (
         {
           saveRadio: 2,
           savePath: getTempPath(),
-          removeOrigin: removeOrigin,
+          // 时间戳和高能进度条仍需读取 XML，等视频压制成功后再清理。
+          removeOrigin: false,
         },
       );
       log.debug("convertXml2Ass task start", task.taskId);
       await promiseTask(task);
       log.debug("convertXml2Ass task end", task.taskId);
       assFilePath = task.output!;
+      sourceXmlPath = subtitleFilePath;
     }
     if (options.ffmpegOptions.addTimestamp) {
       startTimestamp = await readXmlTimestamp(subtitleFilePath);
@@ -1455,6 +1463,7 @@ export const burn = async (
     {
       videoFilePath,
       assFilePath,
+      sourceXmlPath,
       outputPath: outputFile,
       hotProgressFilePath: hotProgressInput,
     },
