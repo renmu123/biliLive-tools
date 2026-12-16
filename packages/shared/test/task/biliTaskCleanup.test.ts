@@ -7,6 +7,7 @@ import type { WebVideoUploader } from "@renmu/bili-api";
 const mocks = vi.hoisted(() => ({
   addMediaApi: vi.fn(),
   editMediaApi: vi.fn(),
+  findValidPartByHash: vi.fn(),
   removeByCids: vi.fn(),
   addOrUpdateStatistics: vi.fn(),
 }));
@@ -33,7 +34,7 @@ vi.mock("../../src/config.js", () => ({
 vi.mock("../../src/db/index.js", () => ({
   uploadPartService: {
     addOrUpdate: vi.fn(),
-    findValidPartByHash: vi.fn(),
+    findValidPartByHash: mocks.findValidPartByHash,
     removeByCids: mocks.removeByCids,
   },
   statisticsService: {
@@ -77,7 +78,7 @@ function createUploadingPartTask() {
   const emitter = new EventEmitter();
   const command = {
     emitter,
-    filePath: "C:/videos/part.mp4",
+    filePath: import.meta.filename,
     title: "part",
     upload: vi.fn(),
     pause: vi.fn(),
@@ -96,6 +97,32 @@ function createUploadingPartTask() {
   );
   return { task, command, emitter };
 }
+
+describe("B站分 P 上传开始事件", () => {
+  afterEach(() => {
+    mocks.findValidPartByHash.mockReset();
+  });
+
+  it.each([
+    { name: "未开启缓存", enabled: false, hit: false },
+    { name: "缓存未命中", enabled: true, hit: false },
+    { name: "缓存命中", enabled: true, hit: true },
+  ])("$name 时仅触发一次开始事件", async ({ enabled, hit }) => {
+    const { task, command } = createUploadingPartTask();
+    task.useUploadPartPersistence = enabled;
+    mocks.findValidPartByHash.mockReturnValue(hit ? { cid: 100, filename: "uploaded-part" } : null);
+    const events: string[] = [];
+    task.on("task-start", () => events.push("start"));
+    task.on("task-end", () => events.push("end"));
+
+    await task.exec();
+    task.releaseCommand();
+
+    expect(mocks.findValidPartByHash).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    expect(events).toEqual(hit ? ["start", "end"] : ["start"]);
+    expect(command.upload).toHaveBeenCalledTimes(hit ? 0 : 1);
+  });
+});
 
 describe("B站投稿任务资源清理", () => {
   beforeEach(() => {

@@ -470,9 +470,6 @@ export class BiliPartVideoTask extends AbstractTask {
       }
     }
 
-    this.status = "running";
-    this.startTime = Date.now();
-    this.emitter.emit("task-start", { taskId: this.taskId });
     this.scheduleStalledProgressTimer();
     command.upload();
 
