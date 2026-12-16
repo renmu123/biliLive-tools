@@ -1,4 +1,5 @@
-import { TaskQueue, AbstractTask } from "../../../src/task/task.js";
+import EventEmitter from "node:events";
+import { TaskQueue, AbstractTask, BiliDownloadVideoTask } from "../../../src/task/task.js";
 import { TaskType } from "../../../src/enum.js";
 import { sleep } from "../../../src/utils/index.js";
 import { expect, describe, it, beforeEach, vi } from "vitest";
@@ -28,6 +29,38 @@ describe("TaskQueue", () => {
     const task = new TestTask();
     taskQueue.addTask(task);
     expect(taskQueue.list()).toContain(task);
+  });
+
+  it("取消运行中的 B 站下载后立即启动下一项，并遵守并发上限", () => {
+    taskQueue.appConfig.getAll().task.biliDownloadMaxNum = 1;
+    const createDownload = (name: string) => {
+      const command = { emitter: new EventEmitter(), start: vi.fn(), cancel: vi.fn() };
+      return new BiliDownloadVideoTask(
+        command as unknown as BiliDownloadVideoTask["command"],
+        { name },
+        {},
+      );
+    };
+    const first = createDownload("A");
+    const second = createDownload("B");
+    const third = createDownload("C");
+    const onCancel = vi.fn();
+    const onStart = vi.fn();
+    taskQueue.on("task-cancel", onCancel);
+    second.on("task-start", onStart);
+    for (const task of [first, second, third]) taskQueue.addTask(task, false);
+    expect(first.status).toBe("running");
+    expect(second.status).toBe("pending");
+
+    taskQueue.cancel(first.taskId);
+
+    expect(first.status).toBe("canceled");
+    expect(first.command.cancel).toHaveBeenCalledOnce();
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith({ taskId: first.taskId, autoStart: true });
+    expect(second.status).toBe("running");
+    expect(second.command.start).toHaveBeenCalledOnce();
+    expect(onStart).toHaveBeenCalledExactlyOnceWith({ taskId: second.taskId });
+    expect(third.status).toBe("pending");
   });
 
   it("should remove the oldest completed task when the maximum task count is reached", () => {
