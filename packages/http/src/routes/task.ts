@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "fs-extra";
 import Router from "@koa/router";
-import { parseSync, stringifySync } from "subtitle";
+import { parseSync, stringifySync, type NodeList } from "subtitle";
 
 import {
   handleStartTask,
@@ -25,7 +25,13 @@ import {
   checkMergeVideos,
 } from "@biliLive-tools/shared/task/video.js";
 import { biliApi, validateBiliupConfig } from "@biliLive-tools/shared/task/bili.js";
-import { trashItem, parseSavePath, uuid, getTempPath } from "@biliLive-tools/shared/utils/index.js";
+import {
+  trashItem,
+  parseSavePath,
+  uuid,
+  getTempPath,
+  timemarkToSeconds,
+} from "@biliLive-tools/shared/utils/index.js";
 import {
   testVirtualRecordConfig,
   executeVirtualRecordConfig,
@@ -329,6 +335,25 @@ router.post("/flvRepair", async (ctx) => {
   ctx.body = { taskId: task.taskId };
 });
 
+function clipSubtitles(nodes: NodeList, start: number, end: number, timeline: "video" | "segment") {
+  const startMs = Math.round(start * 1000);
+  const endMs = Math.round(end * 1000);
+  const offset = timeline === "segment" ? startMs : 0;
+  const clipped: NodeList = [];
+  for (const node of nodes) {
+    if (node.type !== "cue") continue;
+    const from = Math.max(node.data.start, startMs);
+    const to = Math.min(node.data.end, endMs);
+    if (from < to) {
+      clipped.push({
+        ...node,
+        data: { ...node.data, start: from - offset, end: to - offset },
+      });
+    }
+  }
+  return clipped;
+}
+
 /**
  * 切片
  */
@@ -348,33 +373,13 @@ router.post("/cut", async (ctx) => {
   const srtContent = files.srtContent;
   let subtitlePath: string | undefined;
   if (srtContent && typeof srtContent === "string") {
-    const tempPath = path.join(getTempPath(), `${uuid()}.srt`);
-    const start = ffmpegOptions.ss || 0;
-    const end = ffmpegOptions.to || 0;
-
-    const nodeList = parseSync(srtContent);
-    const segmentNodes = nodeList.filter((node) => {
-      if (node.type !== "cue") return false;
-      const cueStart = node.data.start;
-      const cueEnd = node.data.end;
-      return cueStart >= start * 1000 && cueEnd <= end * 1000;
-    });
-    // .map((node) => {
-    //   if (node.type !== "cue") return node;
-    //   return {
-    //     ...node,
-    //     data: {
-    //       ...node.data,
-    //       start: node.data.start - start * 1000,
-    //       end: node.data.end - start * 1000,
-    //     },
-    //   };
-    // });
-    // console.log(`分割片段: ${name}, 节点数量: ${segmentNodes.length}`);
+    const start = timemarkToSeconds(ffmpegOptions.ss || "0");
+    const end = ffmpegOptions.to ? timemarkToSeconds(ffmpegOptions.to) : Infinity;
+    // 压制时 FFmpeg 使用 -copyts，字幕沿用原视频时间轴。
+    const segmentNodes = clipSubtitles(parseSync(srtContent), start, end, "video");
     if (segmentNodes.length !== 0) {
-      const cutedSrtContent = stringifySync(segmentNodes, { format: "SRT" });
-      await fs.writeFile(tempPath, cutedSrtContent, "utf-8");
-      subtitlePath = tempPath;
+      subtitlePath = path.join(getTempPath(), `${uuid()}.srt`);
+      await fs.writeFile(subtitlePath, stringifySync(segmentNodes, { format: "SRT" }), "utf-8");
     }
   }
   const task = await cut({ ...files, subtitlePath }, output, ffmpegOptions, {
@@ -406,7 +411,6 @@ router.post("/cutSubtitle", async (ctx) => {
     videoPath: string;
   };
   const nodeList = parseSync(data.srtContent);
-  // console.log("解析后的节点数量:", nodeList.length, nodeList);
 
   let savePath = await parseSavePath(data.videoPath, {
     saveType: data.saveType,
@@ -415,25 +419,7 @@ router.post("/cutSubtitle", async (ctx) => {
   for (const segment of data.segments) {
     const { start, end, name } = segment;
     const output = path.join(savePath, name) + ".srt";
-    const segmentNodes = nodeList
-      .filter((node) => {
-        if (node.type !== "cue") return false;
-        const cueStart = node.data.start;
-        const cueEnd = node.data.end;
-        return cueStart >= start * 1000 && cueEnd <= end * 1000;
-      })
-      .map((node) => {
-        if (node.type !== "cue") return node;
-        return {
-          ...node,
-          data: {
-            ...node.data,
-            start: node.data.start - start * 1000,
-            end: node.data.end - start * 1000,
-          },
-        };
-      });
-    // console.log(`分割片段: ${name}, 节点数量: ${segmentNodes.length}`);
+    const segmentNodes = clipSubtitles(nodeList, start, end, "segment");
     if (segmentNodes.length === 0) continue;
     const srtContent = stringifySync(segmentNodes, { format: "SRT" });
     await fs.writeFile(output, srtContent, "utf-8");
