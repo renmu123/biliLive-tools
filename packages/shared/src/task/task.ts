@@ -1092,9 +1092,9 @@ export class M3U8DownloadTask extends AbstractTask {
       this.status = "completed";
       this.progress = 100;
       this.output = output;
-      callback.onEnd && (await callback.onEnd(output));
       this.emitter.emit("task-end", { taskId: this.taskId });
       this.endTime = Date.now();
+      callback.onEnd && (await callback.onEnd(output));
     });
     command.on("error", (err) => {
       log.error(`task ${this.taskId} error: ${err}`);
