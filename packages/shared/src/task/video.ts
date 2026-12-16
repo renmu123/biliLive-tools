@@ -11,6 +11,7 @@ import {
   escaped,
   genFfmpegParams,
   pathExists,
+  deleteFile,
   trashItem,
   uuid,
   executeCommand,
@@ -1064,15 +1065,15 @@ export const mergeAssMp4 = async (
         return progress;
       },
       onEnd: async () => {
+        // XML 转换出的 ASS 仅供本次压制使用，清理时不受移除源文件开关影响。
+        if (files.sourceXmlPath && assFile) {
+          await deleteFile(assFile);
+        }
         if (options.removeOrigin) {
           await trashItem(videoInput);
-
-          if (assFile) {
-            log.info("mergrAssMp4, remove ass origin file", assFile);
-            await trashItem(assFile);
-          }
-          if (files.sourceXmlPath) {
-            await trashItem(files.sourceXmlPath);
+          const sourceDanmu = files.sourceXmlPath ?? assFile;
+          if (sourceDanmu) {
+            await trashItem(sourceDanmu);
           }
         }
         if (files.hotProgressFilePath) {

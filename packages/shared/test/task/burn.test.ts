@@ -32,7 +32,7 @@ describe("burn", () => {
     vi.spyOn(utils, "pathExists").mockResolvedValue(true);
   });
 
-  describe("XML 源文件清理", () => {
+  describe("弹幕压制文件清理", () => {
     const files = { videoFilePath: "input.mp4", subtitleFilePath: "input.xml" };
     const options: Parameters<typeof burn>[2] = {
       danmaOptions: DANMU_DEAFULT_CONFIG,
@@ -47,9 +47,12 @@ describe("burn", () => {
     beforeEach(() => {
       vi.useRealTimers();
       vi.spyOn(utils, "trashItem").mockResolvedValue(undefined);
+      vi.spyOn(utils, "deleteFile").mockResolvedValue(undefined);
       vi.spyOn(utils, "getTempPath").mockReturnValue("temp");
       vi.spyOn(utils, "parseSavePath").mockResolvedValue("temp");
-      vi.spyOn(utils, "pathExists").mockImplementation(async (file) => !file.endsWith(".ass"));
+      vi.spyOn(utils, "pathExists").mockImplementation(
+        async (file) => file === "input.ass" || !file.endsWith(".ass"),
+      );
       vi.spyOn(utils, "iterateFileLines").mockImplementation(async function* () {
         yield "<d>弹幕</d>";
       });
@@ -61,15 +64,38 @@ describe("burn", () => {
       });
     });
 
-    it("仅在压制成功后移除源 XML、视频和临时 ASS", async () => {
-      const task = await burn(files, "output.mp4", options);
-      expect(utils.trashItem).not.toHaveBeenCalled();
+    it.each([false, true])(
+      "压制成功后清理 XML 转换出的临时 ASS，按设置移除源文件 removeOrigin=%s",
+      async (removeOrigin) => {
+        const task = await burn(files, "output.mp4", { ...options, removeOrigin });
+        const tempAss = vi.mocked(taskQueue.addTask).mock.calls[0][0].output;
+        expect(tempAss).toMatch(/\.ass$/);
+        expect(utils.deleteFile).not.toHaveBeenCalled();
+        expect(utils.trashItem).not.toHaveBeenCalled();
+        task.command!.emit("end");
+        await setImmediate();
+        expect(utils.deleteFile).toHaveBeenCalledExactlyOnceWith(tempAss);
+        expect(utils.trashItem).toHaveBeenCalledTimes(removeOrigin ? 2 : 0);
+        if (removeOrigin) {
+          expect(utils.trashItem).toHaveBeenCalledWith("input.xml");
+          expect(utils.trashItem).toHaveBeenCalledWith("input.mp4");
+        }
+      },
+    );
+
+    it.each([false, true])("直接传入的 ASS 按源文件处理 removeOrigin=%s", async (removeOrigin) => {
+      const task = await burn({ ...files, subtitleFilePath: "input.ass" }, "output.mp4", {
+        ...options,
+        removeOrigin,
+      });
       task.command!.emit("end");
       await setImmediate();
-      expect(utils.trashItem).toHaveBeenCalledTimes(3);
-      expect(utils.trashItem).toHaveBeenCalledWith("input.xml");
-      expect(utils.trashItem).toHaveBeenCalledWith("input.mp4");
-      expect(utils.trashItem).toHaveBeenCalledWith(expect.stringMatching(/\.ass$/));
+      expect(utils.deleteFile).not.toHaveBeenCalled();
+      expect(utils.trashItem).toHaveBeenCalledTimes(removeOrigin ? 2 : 0);
+      if (removeOrigin) {
+        expect(utils.trashItem).toHaveBeenCalledWith("input.ass");
+        expect(utils.trashItem).toHaveBeenCalledWith("input.mp4");
+      }
     });
 
     it("目标视频已存在时保留源文件", async () => {
@@ -95,15 +121,13 @@ describe("burn", () => {
       expect(utils.trashItem).not.toHaveBeenCalled();
     });
 
-    it.each([{ removeOrigin: false }, { ignoreDanmu: true }])(
-      "未要求清理或忽略弹幕时，压制成功也保留 XML %o",
-      async (overrides) => {
-        const task = await burn(files, "output.mp4", { ...options, ...overrides });
-        task.command!.emit("end");
-        await setImmediate();
-        expect(utils.trashItem).not.toHaveBeenCalledWith("input.xml");
-      },
-    );
+    it("忽略弹幕时保留 XML，仅移除源视频", async () => {
+      const task = await burn(files, "output.mp4", { ...options, ignoreDanmu: true });
+      task.command!.emit("end");
+      await setImmediate();
+      expect(utils.deleteFile).not.toHaveBeenCalled();
+      expect(utils.trashItem).toHaveBeenCalledExactlyOnceWith("input.mp4");
+    });
   });
 
   it.each(["empty.xml", "missing.xml", "missing.ass"])(
