@@ -11,6 +11,7 @@
 - 修复mesio录制文件名以`-`时无法录制的bug
 - 修复web环境下选择文件夹时无法进入下一级 [#645](https://github.com/renmu123/biliLive-tools/issues/645)
 - 修复某些场景下的句柄泄露
+- Webhook：修复开启 PK 优化且跳过转码时可能误删原视频的问题
 
 # 4.3.0(2026.12.9)
 

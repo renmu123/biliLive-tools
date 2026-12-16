@@ -177,7 +177,8 @@ export class WebhookHandler {
       // 原始视频，可能被转码、同步、上传非弹幕版
       const shouldRemove = config.afterConvertRemoveVideoRaw;
       if (config.videoPresetId) {
-        this.fileRefManager.addRef(filePath, shouldRemove);
+        // PK 优化可能跳过转码，等拿到输出路径再决定是否删除原文件。
+        this.fileRefManager.addRef(filePath);
       }
       if (syncConfig?.targetFiles.includes("source")) {
         this.fileRefManager.addRef(filePath, shouldRemove);
@@ -284,7 +285,11 @@ export class WebhookHandler {
     log.debug("processingResult", processingResult, options.filePath, context.part.filePath);
     this.collectTasks(context.part.filePath, "handledVideo", config);
     if (processingResult.conversionSuccessful) {
-      this.fileRefManager.releaseRef(options.filePath);
+      const hasNewOutput = context.part.filePath !== options.filePath;
+      await this.fileRefManager.releaseRef(
+        options.filePath,
+        hasNewOutput && config.afterConvertRemoveVideoRaw,
+      );
     }
     if (xmlFilePath && processingResult.danmuConversionSuccessful) {
       this.fileRefManager.releaseRef(xmlFilePath);
