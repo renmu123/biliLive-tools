@@ -922,7 +922,7 @@ async function addMedia(
             uid: uid,
           });
 
-          commentQueue.once("update", (_, status, media) => {
+          commentQueue.once(`update:${data.aid}`, (status, media) => {
             biliMediaAction(
               status,
               {
@@ -1026,8 +1026,7 @@ export async function editMedia(
         ) {
           const commentQueue = container.resolve("commentQueue");
           commentQueue.add({ aid: aid, uid });
-          commentQueue.once("update", (_, status, media) => {
-            console.log("审核结果", status, media);
+          commentQueue.once(`update:${aid}`, (status, media) => {
             biliMediaAction(
               status,
               {
