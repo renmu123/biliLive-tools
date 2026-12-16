@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { FFmpegDownloader } from "../../src/downloader/FFmpegDownloader.js";
+import { EventEmitter } from "node:events";
+import {
+  FFmpegDownloader,
+  FFMPEG_KILL_WAIT_MS,
+  FFMPEG_START_WAIT_MS,
+  FFMPEG_STOP_GRACE_PERIOD_MS,
+  FFMPEG_TERM_GRACE_PERIOD_MS,
+} from "../../src/downloader/FFmpegDownloader.js";
 import { createFFMPEGBuilder, StreamManager, utils } from "../../src/index.js";
 
 // Mock dependencies
@@ -18,6 +25,7 @@ vi.mock("../../src/utils.js", () => ({
 
 describe("FFmpegDownloader", () => {
   let mockFFMPEGBuilder: any;
+  let mockFFMPEGProc: EventEmitter & Record<string, any>;
   let mockStreamManager: any;
   let mockTimeoutChecker: any;
   let mockOnEnd: any;
@@ -25,6 +33,21 @@ describe("FFmpegDownloader", () => {
 
   beforeEach(() => {
     // Mock FFMPEG builder
+    mockFFMPEGProc = new EventEmitter() as EventEmitter & Record<string, any>;
+    mockFFMPEGProc.pid = 12345;
+    mockFFMPEGProc.exitCode = null;
+    mockFFMPEGProc.signalCode = null;
+    mockFFMPEGProc.stdin = new EventEmitter() as EventEmitter & Record<string, any>;
+    mockFFMPEGProc.stdin.write = vi.fn(() => {
+      mockFFMPEGProc.exitCode = 0;
+      mockFFMPEGProc.emit("exit", 0, null);
+      return true;
+    });
+    mockFFMPEGProc.kill = vi.fn((signal: NodeJS.Signals) => {
+      mockFFMPEGProc.signalCode = signal;
+      mockFFMPEGProc.emit("exit", null, signal);
+      return true;
+    });
     mockFFMPEGBuilder = {
       input: vi.fn().mockReturnThis(),
       inputOptions: vi.fn().mockReturnThis(),
@@ -32,13 +55,12 @@ describe("FFmpegDownloader", () => {
       output: vi.fn().mockReturnThis(),
       on: vi.fn().mockReturnThis(),
       run: vi.fn(),
-      kill: vi.fn(),
+      kill: vi.fn((signal?: NodeJS.Signals) => {
+        mockFFMPEGProc.kill(signal ?? "SIGKILL");
+        return mockFFMPEGBuilder;
+      }),
       _getArguments: vi.fn().mockReturnValue([]),
-      ffmpegProc: {
-        stdin: {
-          write: vi.fn(),
-        },
-      },
+      ffmpegProc: mockFFMPEGProc,
     };
 
     // Mock StreamManager
@@ -477,6 +499,313 @@ describe("FFmpegDownloader", () => {
         expect(options).toContain("-segment_format");
         expect(options).toContain("mp4");
       });
+    });
+  });
+
+  describe("stop process lifecycle", () => {
+    const createDownloader = () => {
+      mockStreamManager.videoFilePath = "/test/path/video.mp4";
+      return new FFmpegDownloader(
+        {
+          url: "https://example.com/stream.m3u8",
+          getSavePath: vi.fn().mockReturnValue("/test/path/video"),
+          segment: 0,
+          outputOptions: [],
+          videoFormat: "mp4",
+          formatName: "fmp4",
+        },
+        mockOnEnd,
+        mockOnUpdateLiveInfo,
+      );
+    };
+
+    it("waits for FFmpeg to exit after q before finalizing the file", async () => {
+      // Simulate an FFmpeg process which accepts q but its graceful shutdown hangs.
+      mockFFMPEGProc.stdin.write.mockImplementation(() => true);
+      const recorder = createDownloader();
+      let resolved = false;
+      const stopped = recorder.stop().then(() => {
+        resolved = true;
+      });
+
+      expect(mockFFMPEGProc.stdin.write).toHaveBeenCalledWith("q");
+      expect(resolved).toBe(false);
+      expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+      await Promise.resolve();
+      expect(resolved).toBe(false);
+      expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+      mockFFMPEGProc.exitCode = 0;
+      mockFFMPEGProc.emit("exit", 0, null);
+      await stopped;
+
+      expect(resolved).toBe(true);
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("escalates from q to SIGTERM to SIGKILL and still waits for exit", async () => {
+      vi.useFakeTimers();
+      try {
+        mockFFMPEGProc.stdin.write.mockImplementation(() => true);
+        mockFFMPEGProc.kill.mockImplementation(() => true);
+        const recorder = createDownloader();
+        let resolved = false;
+        const stopped = recorder.stop().then(() => {
+          resolved = true;
+        });
+
+        await vi.advanceTimersByTimeAsync(FFMPEG_STOP_GRACE_PERIOD_MS - 1);
+        expect(mockFFMPEGProc.kill).not.toHaveBeenCalled();
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(mockFFMPEGProc.kill).toHaveBeenCalledWith("SIGTERM");
+        expect(resolved).toBe(false);
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(FFMPEG_TERM_GRACE_PERIOD_MS);
+        expect(mockFFMPEGProc.kill).toHaveBeenCalledWith("SIGKILL");
+        expect(resolved).toBe(false);
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(FFMPEG_KILL_WAIT_MS - 1);
+        expect(resolved).toBe(false);
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        mockFFMPEGProc.signalCode = "SIGKILL";
+        mockFFMPEGProc.emit("exit", null, "SIGKILL");
+        await stopped;
+
+        expect(resolved).toBe(true);
+        expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("shares one pending stop promise and finalizes only once", async () => {
+      mockFFMPEGProc.stdin.write.mockImplementation(() => true);
+      const recorder = createDownloader();
+      const first = recorder.stop();
+      const second = recorder.stop();
+
+      expect(second).toBe(first);
+      expect(mockFFMPEGProc.stdin.write).toHaveBeenCalledTimes(1);
+      expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+      mockFFMPEGProc.exitCode = 0;
+      mockFFMPEGProc.emit("exit", 0, null);
+      await Promise.all([first, second]);
+      // A late exit notification must not finalize the recording again.
+      mockFFMPEGProc.emit("exit", 0, null);
+
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not signal an FFmpeg process which has already exited", async () => {
+      mockFFMPEGProc.exitCode = 0;
+      const recorder = createDownloader();
+
+      await recorder.stop();
+
+      expect(mockFFMPEGProc.stdin.write).not.toHaveBeenCalled();
+      expect(mockFFMPEGProc.kill).not.toHaveBeenCalled();
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("kills a process that spawns after stop was requested", async () => {
+      mockFFMPEGBuilder.ffmpegProc = undefined;
+      const recorder = createDownloader();
+      const startCall = mockFFMPEGBuilder.on.mock.calls.find(
+        ([event]: [string]) => event === "start",
+      );
+      expect(startCall).toBeDefined();
+
+      recorder.run();
+      expect(mockFFMPEGBuilder.run).toHaveBeenCalledTimes(1);
+
+      const stopped = recorder.stop();
+      expect(mockFFMPEGProc.stdin.write).not.toHaveBeenCalled();
+      expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+      // FFmpeg finishes spawning after stop() was already requested.
+      mockFFMPEGBuilder.ffmpegProc = mockFFMPEGProc;
+      startCall![1]();
+      await stopped;
+
+      expect(mockFFMPEGProc.stdin.write).toHaveBeenCalledWith("q");
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps waiting after SIGKILL without finalizing until the real exit arrives", async () => {
+      vi.useFakeTimers();
+      try {
+        mockFFMPEGProc.stdin.write.mockImplementation(() => true);
+        mockFFMPEGProc.kill.mockImplementation(() => true);
+        const recorder = createDownloader();
+        let resolved = false;
+        void recorder.stop().then(() => {
+          resolved = true;
+        });
+
+        await vi.advanceTimersByTimeAsync(FFMPEG_STOP_GRACE_PERIOD_MS);
+        await vi.advanceTimersByTimeAsync(FFMPEG_TERM_GRACE_PERIOD_MS);
+        await vi.advanceTimersByTimeAsync(FFMPEG_KILL_WAIT_MS);
+
+        expect(mockFFMPEGProc.kill).toHaveBeenLastCalledWith("SIGKILL");
+        expect(resolved).toBe(false);
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+        expect(mockOnEnd).not.toHaveBeenCalled();
+
+        // No timeout is allowed to turn an unconfirmed exit into a successful stop.
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(resolved).toBe(false);
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        mockFFMPEGProc.signalCode = "SIGKILL";
+        mockFFMPEGProc.emit("exit", null, "SIGKILL");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(resolved).toBe(true);
+        expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not wait for a non-existent process when spawn failed without a pid", async () => {
+      mockFFMPEGProc.pid = undefined;
+      const recorder = createDownloader();
+      let resolved = false;
+      const stopped = recorder.stop().then(() => {
+        resolved = true;
+      });
+
+      await stopped;
+
+      expect(resolved).toBe(true);
+      expect(mockFFMPEGProc.stdin.write).not.toHaveBeenCalled();
+      expect(mockFFMPEGProc.kill).not.toHaveBeenCalled();
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not treat a fluent-ffmpeg error as proof that a live process exited", async () => {
+      vi.useFakeTimers();
+      try {
+        const recorder = createDownloader();
+        const startCall = mockFFMPEGBuilder.on.mock.calls.find(
+          ([event]: [string]) => event === "start",
+        );
+        const errorCall = mockFFMPEGBuilder.on.mock.calls.find(
+          ([event]: [string]) => event === "error",
+        );
+        // Capture the real process on start, like fluent-ffmpeg does in production.
+        startCall![1]();
+        mockFFMPEGProc.stdin.write.mockImplementation(() => true);
+        mockFFMPEGProc.kill.mockImplementation(() => true);
+
+        const stopped = recorder.stop();
+        let resolved = false;
+        void stopped.then(() => {
+          resolved = true;
+        });
+
+        // A ChildProcess error (for example kill(EPERM)) makes fluent-ffmpeg emit error and
+        // drop command.ffmpegProc, but the process is still alive (pid is set, no exitCode).
+        errorCall![1](new Error("kill EPERM"));
+        mockFFMPEGBuilder.ffmpegProc = undefined;
+        await vi.advanceTimersByTimeAsync(FFMPEG_STOP_GRACE_PERIOD_MS);
+        expect(mockFFMPEGProc.kill).toHaveBeenCalledWith("SIGTERM");
+        expect(resolved).toBe(false);
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(FFMPEG_TERM_GRACE_PERIOD_MS);
+        expect(mockFFMPEGProc.kill).toHaveBeenCalledWith("SIGKILL");
+        await vi.advanceTimersByTimeAsync(FFMPEG_KILL_WAIT_MS);
+        expect(resolved).toBe(false);
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        mockFFMPEGProc.signalCode = "SIGKILL";
+        mockFFMPEGProc.emit("exit", null, "SIGKILL");
+        await stopped;
+        expect(resolved).toBe(true);
+        expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("logs finalization errors without rejecting stop", async () => {
+      mockStreamManager.handleVideoCompleted.mockRejectedValueOnce(new Error("finalize failed"));
+      const recorder = createDownloader();
+      const logs: any[] = [];
+      recorder.on("DebugLog", (log) => logs.push(log));
+
+      await expect(recorder.stop()).resolves.toBeUndefined();
+
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+      expect(
+        logs.some((log) => log.type === "error" && String(log.text).includes("finalize failed")),
+      ).toBe(true);
+    });
+
+    it("suppresses late fluent-ffmpeg end/error events after stop was requested", async () => {
+      const recorder = createDownloader();
+      const endCall = mockFFMPEGBuilder.on.mock.calls.find(([event]: [string]) => event === "end");
+      const errorCall = mockFFMPEGBuilder.on.mock.calls.find(
+        ([event]: [string]) => event === "error",
+      );
+
+      await recorder.stop();
+      endCall![1](null, null);
+      errorCall![1](new Error("late ffmpeg error"));
+
+      expect(mockOnEnd).not.toHaveBeenCalled();
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not spawn FFmpeg when run is called after stop", async () => {
+      mockFFMPEGBuilder.ffmpegProc = undefined;
+      const recorder = createDownloader();
+
+      await recorder.stop();
+      recorder.run();
+
+      expect(mockFFMPEGBuilder.run).not.toHaveBeenCalled();
+      expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps waiting past the start warning and stops the process if it starts late", async () => {
+      vi.useFakeTimers();
+      try {
+        mockFFMPEGBuilder.ffmpegProc = undefined;
+        const recorder = createDownloader();
+        const startCall = mockFFMPEGBuilder.on.mock.calls.find(
+          ([event]: [string]) => event === "start",
+        );
+        recorder.run();
+        let resolved = false;
+        const stopped = recorder.stop().then(() => {
+          resolved = true;
+        });
+
+        await vi.advanceTimersByTimeAsync(FFMPEG_START_WAIT_MS);
+        expect(resolved).toBe(false);
+        expect(mockOnEnd).not.toHaveBeenCalled();
+        expect(mockFFMPEGProc.stdin.write).not.toHaveBeenCalled();
+        expect(mockStreamManager.handleVideoCompleted).not.toHaveBeenCalled();
+
+        mockFFMPEGBuilder.ffmpegProc = mockFFMPEGProc;
+        startCall![1]();
+        await stopped;
+
+        expect(resolved).toBe(true);
+        expect(mockOnEnd).not.toHaveBeenCalled();
+        expect(mockFFMPEGProc.stdin.write).toHaveBeenCalledWith("q");
+        expect(mockStreamManager.handleVideoCompleted).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

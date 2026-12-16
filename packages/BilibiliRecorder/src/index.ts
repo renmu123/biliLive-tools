@@ -224,6 +224,8 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
   this.availableSources = availableSources.map((s) => s.name);
   this.usedStream = stream.name;
   this.usedSource = stream.source;
+  // 本次录制对应的 handle；旧代的事件不得读写新代的 recorder/handle 状态
+  let recordHandle: RecordHandle | undefined;
   let url = stream.url;
   let intervalId: NodeJS.Timeout | null = null;
   if (this.useM3U8Proxy && streamOptions.format_name === "ts") {
@@ -241,8 +243,8 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
           format_name: streamOptions.format_name,
           codec_name: streamOptions.codec_name,
         });
-        if (this.recordHandle) {
-          this.recordHandle.url = url;
+        if (recordHandle && this.recordHandle === recordHandle) {
+          recordHandle.url = url;
         }
         this.emit("DebugLog", {
           type: "common",
@@ -254,6 +256,15 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
   }
 
   let isEnded = false;
+  const stopRecord = (reason?: string) => {
+    if (!recordHandle || this.recordHandle !== recordHandle) return;
+    void recordHandle.stop(reason).catch((err) => {
+      this.emit("DebugLog", {
+        type: "error",
+        text: `stop record error: ${String(err)}`,
+      });
+    });
+  };
   const onEnd = (...args: unknown[]) => {
     if (isEnded) return;
     isEnded = true;
@@ -262,7 +273,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       text: `record end, reason: ${JSON.stringify(args, (_, v) => (v instanceof Error ? v.stack : v))}`,
     });
     const reason = args[0] instanceof Error ? args[0].message : String(args[0]);
-    this.recordHandle?.stop(reason);
+    stopRecord(reason);
   };
 
   const downloader = createDownloader(
@@ -303,6 +314,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
     cover,
     rawFilename,
   }: VideoFileCreatedPayload) => {
+    if (!recordHandle || this.recordHandle !== recordHandle) return;
     this.emit("videoFileCreated", { filename, cover, rawFilename });
 
     if (title && this?.liveInfo) {
@@ -329,9 +341,8 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
     this.emit("DebugLog", data);
   });
   downloader.on("progress", (progress) => {
-    if (this.recordHandle) {
-      this.recordHandle.progress = progress;
-    }
+    if (!recordHandle || this.recordHandle !== recordHandle) return;
+    recordHandle.progress = progress;
     this.emit("progress", progress);
   });
 
@@ -358,6 +369,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
     extraDataController.addMessage(msg);
   });
   danmaClient.on("RoomInfoChange", (msg) => {
+    if (!recordHandle || this.recordHandle !== recordHandle) return;
     const title = msg?.body?.title?.trim() ?? "";
     if (utils.shouldCheckTitleKeywords(isManualStart, this.titleKeywords)) {
       const hasTitleKeyword = utils.hasBlockedTitleKeywords(title, this.titleKeywords);
@@ -373,7 +385,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
         });
 
         // 停止录制
-        this.recordHandle && this.recordHandle.stop("直播间标题包含关键词");
+        stopRecord("直播间标题包含关键词");
         return;
       }
     }
@@ -394,7 +406,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       this.appendTimeline({
         text: `检测到标题由 "${previousTitle}" 变更为 "${title}"，中断录制以进行分段`,
       });
-      this.recordHandle && this.recordHandle.stop("标题变更分段");
+      stopRecord("标题变更分段");
       return;
     }
 
@@ -440,36 +452,47 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
   downloader.run();
 
   const cut = utils.singleton<RecordHandle["cut"]>(async () => {
-    if (!this.recordHandle) return;
+    if (!recordHandle || this.recordHandle !== recordHandle) return;
     downloader.cut();
   });
 
   const stop = utils.singleton<RecordHandle["stop"]>(async (reason?: string) => {
-    if (!this.recordHandle) return;
+    const handle = recordHandle;
+    if (!handle || this.recordHandle !== handle) return;
 
     this.emit("stateChange", { state: "stopping-record" });
     intervalId && clearInterval(intervalId);
 
     try {
       danmaClient.stop();
+    } catch (err) {
+      this.emit("DebugLog", {
+        type: "error",
+        text: `danma stop error: ${String(err)}`,
+      });
+    }
+    try {
       await downloader.stop();
     } catch (err) {
       this.emit("DebugLog", {
-        type: "common",
+        type: "error",
         text: `stop record error: ${String(err)}`,
       });
+      // 下载器 stop 抛错时保留 handle，避免清空后自动重试再启动新 FFmpeg
+      throw err;
     }
 
+    if (this.recordHandle !== handle) return;
     this.usedStream = undefined;
     this.usedSource = undefined;
-    this.emit("RecordStop", { recordHandle: this.recordHandle, reason });
+    this.emit("RecordStop", { recordHandle: handle, reason });
     this.recordHandle = undefined;
     this.liveInfo = undefined;
     this.emit("stateChange", { state: "idle" });
     this.cache.set("qualityRetryLeft", this.qualityRetry);
   });
 
-  this.recordHandle = {
+  recordHandle = {
     id: genRecordUUID(),
     stream: stream.name,
     source: stream.source,
@@ -480,9 +503,10 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
     stop,
     cut,
   };
-  this.emit("RecordStart", this.recordHandle);
+  this.recordHandle = recordHandle;
+  this.emit("RecordStart", recordHandle);
 
-  return this.recordHandle;
+  return recordHandle;
 };
 
 export const provider: RecorderProvider<Record<string, unknown>> = {
