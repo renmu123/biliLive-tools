@@ -1132,6 +1132,7 @@ async function editVideoPartName(taskId: string, partName: string) {
     throw new Error("任务已结束");
   }
   task.command.title = partName;
+  task.extra = { ...task.extra, title: partName };
   task.name = `上传视频：${partName}(${path.parse(task.command.filePath).base})`;
 }
 

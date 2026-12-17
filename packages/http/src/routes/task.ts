@@ -449,7 +449,7 @@ router.post("/editVideoPartName", async (ctx) => {
     taskId: string;
     partName: string;
   };
-  biliApi.editVideoPartName(taskId, partName);
+  await biliApi.editVideoPartName(taskId, partName);
   ctx.body = { code: 0 };
 });
 

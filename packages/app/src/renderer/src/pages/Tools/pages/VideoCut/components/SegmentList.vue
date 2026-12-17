@@ -695,7 +695,6 @@ const subtitleRecognizeHandler = async (segment: Segment) => {
   let modelId: string | undefined = undefined;
 
   const config = appConfig.value;
-  const models = config?.ai?.models || [];
   modelId = config?.ai?.subtitleRecognize?.modelId;
   if (!modelId) {
     notice.error({
