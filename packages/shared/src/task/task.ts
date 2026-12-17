@@ -176,6 +176,7 @@ export class FFmpegTask extends AbstractTask {
     });
     command.on("end", async () => {
       try {
+        this.endTime = Date.now();
         // 如果任务是被中断的，走这个逻辑
         if (this.isInterrupted) {
           const msg = `task ${this.taskId} error: isInterrupted`;
@@ -194,7 +195,6 @@ export class FFmpegTask extends AbstractTask {
           this.emitter.emit("task-end", { taskId: this.taskId });
         }
       } finally {
-        this.endTime = Date.now();
         this.releaseCommand();
       }
     });
