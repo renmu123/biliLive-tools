@@ -179,4 +179,37 @@ describe("同步任务资源清理", () => {
     expect(uploadFile).toHaveBeenCalledTimes(2);
     expect(task.instance).toBeUndefined();
   });
+
+  it.each(["手动重试", "失败事件中立即重试"])("同步任务%s时只计算本次耗时", async (mode) => {
+    vi.useFakeTimers({ now: 1000 });
+    try {
+      const uploadFile = vi
+        .fn()
+        .mockRejectedValueOnce("同步失败")
+        .mockImplementationOnce(() => new Promise<void>((resolve) => setTimeout(resolve, 3000)));
+      const { task } = createSyncTask(uploadFile);
+      if (mode === "失败事件中立即重试") {
+        task.on("task-error", () => task.restart());
+      }
+
+      task.exec();
+      if (mode === "手动重试") {
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(task.status).toBe("error");
+        expect(task.endTime).toBe(1000);
+        task.restart();
+      }
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(task.status).toBe("running");
+      expect(task.endTime).toBeUndefined();
+      expect(task.getDuration()).toBe(1000);
+
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(task.status).toBe("completed");
+      expect(task.getDuration()).toBe(3000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

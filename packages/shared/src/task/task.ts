@@ -1331,17 +1331,19 @@ export class SyncTask extends AbstractTask {
     if (!this.instance) return;
     if (["running", "paused", "completed", "canceled"].includes(this.status)) return;
     const instance = this.instance;
-    this.callback.onStart && this.callback.onStart();
     this.status = "running";
     this.progress = 0;
-    this.emitter.emit("task-start", { taskId: this.taskId });
     this.startTime = Date.now();
+    this.endTime = undefined;
+    this.callback.onStart && this.callback.onStart();
+    this.emitter.emit("task-start", { taskId: this.taskId });
     instance
       .uploadFile(this.input, this.output, {
         retry: this?.options?.retry,
         policy: this?.options?.policy,
       })
       .then(() => {
+        this.endTime = Date.now();
         if (this.status === "canceled") return;
         this.status = "completed";
         this.callback.onEnd && this.callback.onEnd(this.output as string);
@@ -1349,6 +1351,8 @@ export class SyncTask extends AbstractTask {
         this.emitter.emit("task-end", { taskId: this.taskId });
       })
       .catch((err) => {
+        // 失败事件可能立即触发重试，不能在 finally 中覆盖新一轮的计时。
+        this.endTime = Date.now();
         if (this.status === "canceled") return;
         console.log("upload error", err);
         this.status = "error";
@@ -1357,7 +1361,6 @@ export class SyncTask extends AbstractTask {
         this.emitter.emit("task-error", { taskId: this.taskId, error: err });
       })
       .finally(() => {
-        this.endTime = Date.now();
         if (this.status === "completed" || this.status === "canceled") {
           this.releaseInstance();
         }
