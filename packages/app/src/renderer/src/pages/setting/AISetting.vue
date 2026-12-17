@@ -525,7 +525,7 @@ const deleteModel = async (id: string) => {
   if (index === -1) return;
 
   const model = config.value.ai.models[index];
-  const status = await confirm.warning({
+  const [status] = await confirm.warning({
     content: `确定要删除模型配置"${model.modelName}"吗？`,
   });
   if (!status) return;
