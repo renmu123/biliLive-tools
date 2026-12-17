@@ -399,6 +399,7 @@ describe("WebhookHandler", () => {
         },
         {
           removeVideo: true,
+          autoRun: true,
         },
       );
       expect(webhookHandler.liveManager.liveData[0].parts[0].filePath).toBe("/path/to/part1.mp4");

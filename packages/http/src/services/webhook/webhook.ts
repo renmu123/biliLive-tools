@@ -616,6 +616,7 @@ export class WebhookHandler {
         policy: "skip",
         type: syncConfig.syncSource,
         aliyunpanDriveType: syncConfig.aliyunpanDriveType,
+        stringFilters: syncConfig.stringFilters,
       });
       log.info(`开始同步${fileType}文件: ${filePath}`);
 
