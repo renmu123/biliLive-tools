@@ -7,6 +7,7 @@ import type { DanmakuFactory } from "../../src/danmu/danmakuFactory.js";
 import type { SyncClient } from "../../src/sync/index.js";
 import { DanmuTask, FFmpegTask, SyncTask } from "../../src/task/task.js";
 import { Quark } from "../../src/sync/quark.js";
+import * as utils from "../../src/utils/index.js";
 
 function createDanmuTask(convertXml2Ass: DanmakuFactory["convertXml2Ass"]) {
   const danmu = {
@@ -22,14 +23,12 @@ function createDanmuTask(convertXml2Ass: DanmakuFactory["convertXml2Ass"]) {
 }
 
 function createFFmpegTask() {
-  const command = new EventEmitter() as EventEmitter & {
-    _getArguments: () => string[];
-    run: () => void;
-    kill: () => void;
-  };
-  command._getArguments = () => [];
-  command.run = vi.fn();
-  command.kill = vi.fn();
+  const command = Object.assign(new EventEmitter(), {
+    _getArguments: () => [],
+    run: vi.fn(),
+    kill: vi.fn(),
+    ffmpegProc: { stdin: { write: vi.fn() } },
+  });
 
   const task = new FFmpegTask(
     command as unknown as ffmpeg.FfmpegCommand,
@@ -99,6 +98,47 @@ describe("媒体任务资源清理", () => {
     expect(task.command).toBeUndefined();
     expect(task.status).toBe("error");
     expect(command.eventNames()).toHaveLength(0);
+  });
+
+  it.each(["正常退出", "强制取消"])("非 Windows 中止暂停的 FFmpeg，等待进程%s", (mode) => {
+    const platform = vi.spyOn(utils, "isWin32", "get").mockReturnValue(false);
+    try {
+      const { task, command } = createFFmpegTask();
+      const failed = vi.fn();
+      task.on("task-error", failed);
+      task.exec();
+      command.emit("start", "ffmpeg");
+      task.pause();
+      task.interrupt();
+
+      const write = command.ffmpegProc.stdin.write;
+      expect(command.kill.mock.calls).toEqual([["SIGSTOP"], ["SIGCONT"]]);
+      expect(command.kill.mock.invocationCallOrder[1]).toBeLessThan(
+        write.mock.invocationCallOrder[0],
+      );
+      expect(write).toHaveBeenCalledExactlyOnceWith("q");
+      expect(task.status).toBe("running");
+      expect(task.endTime).toBeUndefined();
+      expect(failed).not.toHaveBeenCalled();
+
+      task.pause();
+      task.interrupt();
+      expect(command.kill).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenCalledOnce();
+      if (mode === "强制取消") {
+        task.kill();
+        expect(command.kill).toHaveBeenLastCalledWith("SIGKILL");
+        command.emit("error", new Error("SIGKILL"));
+      } else {
+        command.emit("end");
+      }
+      expect(failed).toHaveBeenCalledOnce();
+      expect(task.status).toBe("error");
+      expect(task.endTime).toBeDefined();
+      expect(task.command).toBeUndefined();
+    } finally {
+      platform.mockRestore();
+    }
   });
 });
 

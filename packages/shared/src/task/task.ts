@@ -234,7 +234,7 @@ export class FFmpegTask extends AbstractTask {
     this.command.run();
   }
   pause() {
-    if (this.status !== "running") return;
+    if (this.status !== "running" || this.isInterrupted) return;
     if (!this.command) return;
     if (isWin32) {
       getNtSuspend().suspend(this.command.ffmpegProc.pid);
@@ -263,17 +263,15 @@ export class FFmpegTask extends AbstractTask {
     if (this.status === "completed" || this.status === "error" || this.status === "canceled")
       return;
     if (this.status === "pending") return this.kill();
-    if (!this.command) return;
-    if (this.status === "paused") {
-      if (isWin32) {
-        getNtSuspend().resume(this.command.ffmpegProc.pid);
-      }
-    }
-    // @ts-ignore
-    this.command.ffmpegProc.stdin.write("q");
-    log.warn(`task ${this.taskId} interrupted`);
+    const stdin = this.command?.ffmpegProc?.stdin;
+    if (!stdin || this.isInterrupted) return;
+
+    // 暂停的进程无法读取 q，恢复后等待 end 或 error 事件再结束任务。
+    if (this.status === "paused") this.resume();
     this.isInterrupted = true;
-    this.status = "error";
+    this.action = ["kill"];
+    stdin.write("q");
+    log.warn(`task ${this.taskId} interrupted`);
     return true;
   }
   kill() {
