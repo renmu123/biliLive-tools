@@ -1,4 +1,4 @@
-import EventEmitter, { once } from "node:events";
+import EventEmitter from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BiliupConfig } from "@biliLive-tools/types";
@@ -140,13 +140,15 @@ describe("B站投稿任务资源清理", () => {
 
   it.each(["新增", "编辑"])("%s投稿时队列自动清理不会丢失已完成的分 P", async (mode) => {
     const options = { name: mode, uid: 1, mediaOptions };
+    const onEnd = vi.fn();
     const parent =
       mode === "新增"
-        ? new BiliAddVideoTask(options, {})
-        : new BiliEditVideoTask({ ...options, aid: 1 }, {});
+        ? new BiliAddVideoTask(options, { onEnd })
+        : new BiliEditVideoTask({ ...options, aid: 1 }, { onEnd });
     const queue = new TaskQueue(appConfig);
     const first = createUploadingPartTask(parent.taskId);
     const second = createUploadingPartTask(parent.taskId);
+    second.command.filePath = "second.mp4";
     for (const { task } of [first, second]) {
       queue.addTask(task, false);
       parent.addTask(task);
@@ -158,7 +160,7 @@ describe("B站投稿任务资源清理", () => {
     expect(queue.list()).toContain(first.task);
     expect(parent.taskList).toEqual([first.task, second.task]);
 
-    const done = once(parent.emitter, "task-end");
+    const done = new Promise((resolve) => parent.emitter.once("task-end", resolve));
     second.emitter.emit("completed", { cid: 2, filename: "b", title: "B" });
     await done;
     const submit = mode === "新增" ? mocks.addMediaApi : mocks.editMediaApi;
@@ -167,6 +169,10 @@ describe("B站投稿任务资源清理", () => {
       first.task.completedPart,
       second.task.completedPart,
     ]);
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith(
+      { aid: 1, bvid: "BV1" },
+      new Set([first.command.filePath, second.command.filePath]),
+    );
     expect(parent.status).toBe("completed");
   });
 

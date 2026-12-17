@@ -63,9 +63,9 @@ describe("稿件审核回调", () => {
       forceCheck: true,
       checkCallback,
     });
-    await first.callback.onEnd?.({ aid: 1, bvid: "BV1" });
-    await second.callback.onEnd?.({ aid: 2, bvid: "BV2" });
-    await webhook.callback.onEnd?.({ aid: 2, bvid: "BV2" });
+    await first.callback.onEnd?.({ aid: 1, bvid: "BV1" }, new Set(["a.mp4"]));
+    await second.callback.onEnd?.({ aid: 2, bvid: "BV2" }, new Set(["b.mp4"]));
+    await webhook.callback.onEnd?.({ aid: 2, bvid: "BV2" }, new Set(["c.mp4"]));
 
     const archives = (state: number) =>
       ({
@@ -87,6 +87,33 @@ describe("稿件审核回调", () => {
     expect(queue.eventNames()).toHaveLength(0);
   });
 
+  it.each(["新投稿", "续传"])("%s审核通过后保留已取消的成片和后来追加的文件", async (mode) => {
+    const trash = vi.spyOn(utils, "trashItem").mockResolvedValue(undefined);
+    const config = createConfig({ title: "测试", copyright: 1, desc: "", partTitleTemplate: "" });
+    const options = { afterUploadDeletAction: "deleteAfterCheck" } as const;
+    const task =
+      mode === "新投稿"
+        ? await biliApi.addMedia(["burned.mp4"], config, 0, options)
+        : await biliApi.editMedia(1, ["burned.mp4"], config, 0, options);
+
+    await task.callback.onEnd?.({ aid: 1, bvid: "BV1" }, new Set(["extra.mp4"]));
+    queue.emit("update:1", "completed", { aid: 1, title: "测试", state: 0, state_desc: "通过" });
+    expect(trash).not.toHaveBeenCalled();
+  });
+
+  it("成片提交后等待审核，审核未通过时保留文件", async () => {
+    const trash = vi.spyOn(utils, "trashItem").mockResolvedValue(undefined);
+    const task = await biliApi.addMedia(["burned.mp4"], createConfig(), 0, {
+      afterUploadDeletAction: "deleteAfterCheck",
+    });
+    await task.callback.onEnd?.({ aid: 1, bvid: "BV1" }, new Set(["burned.mp4"]));
+    expect(trash).not.toHaveBeenCalled();
+    expect(
+      queue.emit("update:1", "error", { aid: 1, title: "测试", state: -2, state_desc: "退回" }),
+    ).toBe(true);
+    expect(trash).not.toHaveBeenCalled();
+  });
+
   it.each([false, undefined, true])("仅在开启置顶时置顶评论，commentTop=%s", async (commentTop) => {
     vi.useFakeTimers();
     const add = vi.spyOn(Reply.prototype, "add").mockResolvedValue({
@@ -96,7 +123,7 @@ describe("稿件审核回调", () => {
 
     const config = createConfig({ autoComment: true, comment: "测试评论", commentTop });
     const task = await biliApi.addMedia([], config, 0);
-    await task.callback.onEnd?.({ aid: 123, bvid: "BV123" });
+    await task.callback.onEnd?.({ aid: 123, bvid: "BV123" }, new Set());
     queue.emit("update:123", "completed", {
       aid: 123,
       title: "测试",

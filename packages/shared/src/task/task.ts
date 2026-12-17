@@ -558,7 +558,7 @@ export class BiliVideoTask extends AbstractTask {
   lastUpdateTimeKey: string = "";
   callback: {
     onStart?: () => void;
-    onEnd?: (output: { aid: number; bvid: string }) => void;
+    onEnd?: (output: { aid: number; bvid: string }, submittedPaths: ReadonlySet<string>) => void;
     onError?: (err: string) => void;
     onProgress?: (progress: number) => any;
   };
@@ -567,12 +567,7 @@ export class BiliVideoTask extends AbstractTask {
       name: string;
       uid: number;
     },
-    callback: {
-      onStart?: () => void;
-      onEnd?: (output: { aid: number; bvid: string }) => void;
-      onError?: (err: string) => void;
-      onProgress?: (progress: number) => any;
-    },
+    callback: BiliVideoTask["callback"],
   ) {
     super();
     this.progress = 0;
@@ -719,12 +714,7 @@ export class BiliAddVideoTask extends BiliVideoTask {
       uid: number;
       mediaOptions: BiliupConfig;
     },
-    callback: {
-      onStart?: () => void;
-      onEnd?: (output: { aid: number; bvid: string }) => void;
-      onError?: (err: string) => void;
-      onProgress?: (progress: number) => any;
-    },
+    callback: BiliVideoTask["callback"],
   ) {
     super(options, callback);
     this.mediaOptions = options.mediaOptions;
@@ -784,7 +774,7 @@ export class BiliAddVideoTask extends BiliVideoTask {
       );
       this.status = "completed";
       this.progress = 100;
-      this.callback.onEnd && this.callback.onEnd(data);
+      this.callback.onEnd?.(data, new Set(parts.map((part) => part.filePath)));
       this.output = String(data.aid);
       this.emitter.emit("task-end", { taskId: this.taskId, data: parts });
       uploadPartService.removeByCids(parts.map((part) => part.cid));
@@ -823,12 +813,7 @@ export class BiliEditVideoTask extends BiliVideoTask {
       aid: number;
       sortParams?: { filePath: string; cid?: number }[];
     },
-    callback: {
-      onStart?: () => void;
-      onEnd?: (output: { aid: number; bvid: string }) => void;
-      onError?: (err: string) => void;
-      onProgress?: (progress: number) => any;
-    },
+    callback: BiliVideoTask["callback"],
   ) {
     super(options, callback);
     this.aid = options.aid;
@@ -907,7 +892,7 @@ export class BiliEditVideoTask extends BiliVideoTask {
       );
       this.status = "completed";
       this.progress = 100;
-      this.callback.onEnd && this.callback.onEnd(data);
+      this.callback.onEnd?.(data, new Set(parts.map((part) => part.filePath)));
       this.output = String(data.aid);
       this.emitter.emit("task-end", { taskId: this.taskId, data: parts });
       uploadPartService.removeByCids(parts.map((part) => part.cid));

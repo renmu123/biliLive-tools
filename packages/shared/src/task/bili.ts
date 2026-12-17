@@ -850,6 +850,11 @@ export async function preFormatOptions(
   return { options: resultOptions, videos };
 }
 
+// 排队期间可以取消或追加分 P，审核通过后只清理最初选择且实际提交的文件。
+function getSubmittedFiles(videos: { path: string }[], submittedPaths: ReadonlySet<string>) {
+  return videos.map((video) => video.path).filter((file) => submittedPaths.has(file));
+}
+
 /**
  * 上传稿件
  */
@@ -881,7 +886,7 @@ async function addMedia(
       mediaOptions: formattedOptions,
     },
     {
-      onEnd: async (data: { aid: number; bvid: string }) => {
+      onEnd: async (data, submittedPaths) => {
         try {
           // 合集相关功能
           if (formattedOptions.seasonId) {
@@ -931,7 +936,7 @@ async function addMedia(
                 notification: !!appConfig.get("notification")?.task?.mediaStatusCheck?.length,
                 removeOriginAfterUploadCheck:
                   extraOptions?.afterUploadDeletAction === "deleteAfterCheck",
-                files: videos.map((video) => video.path),
+                files: getSubmittedFiles(videos, submittedPaths),
                 uid: uid,
                 aid: data.aid,
               },
@@ -1017,7 +1022,7 @@ export async function editMedia(
       sortParams: extraOptions?.sortParams,
     },
     {
-      onEnd: async () => {
+      onEnd: async (_data, submittedPaths) => {
         // 审核检查
         if (
           extraOptions?.forceCheck ||
@@ -1035,7 +1040,7 @@ export async function editMedia(
                 notification: !!appConfig.get("notification")?.task?.mediaStatusCheck?.length,
                 removeOriginAfterUploadCheck:
                   extraOptions?.afterUploadDeletAction === "deleteAfterCheck",
-                files: videos.map((video) => video.path),
+                files: getSubmittedFiles(videos, submittedPaths),
                 uid: uid,
                 aid: aid,
               },

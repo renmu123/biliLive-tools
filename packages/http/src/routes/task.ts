@@ -26,6 +26,7 @@ import {
   checkMergeVideos,
 } from "@biliLive-tools/shared/task/video.js";
 import { biliApi, validateBiliupConfig } from "@biliLive-tools/shared/task/bili.js";
+import log from "@biliLive-tools/shared/utils/log.js";
 import {
   trashItem,
   parseSavePath,
@@ -304,9 +305,10 @@ router.post("/transcode", async (ctx) => {
  */
 router.post("/burn", async (ctx) => {
   const { files, output, options } = ctx.request.body as any;
+  const uploadOptions = options?.uploadOptions;
 
-  if (options?.uploadOptions?.upload && !options?.uploadOptions?.aid) {
-    const [status, msg] = validateBiliupConfig(options?.uploadOptions?.config || {});
+  if (uploadOptions?.upload && !uploadOptions.aid) {
+    const [status, msg] = validateBiliupConfig(uploadOptions.config || {});
     if (!status) {
       ctx.status = 400;
       ctx.body = msg;
@@ -315,15 +317,21 @@ router.post("/burn", async (ctx) => {
   }
   const task = await burn(files, output, options);
 
-  if (options?.uploadOptions?.upload) {
-    task.on("task-end", () => {
-      const aid = options?.uploadOptions?.aid;
-      const uid = options?.uploadOptions?.uid;
-      const file = options?.uploadOptions?.filePath;
-      if (aid) {
-        biliApi.editMedia(aid as number, [file], options?.uploadOptions?.config, uid);
-      } else {
-        biliApi.addMedia([file], options?.uploadOptions?.config, uid);
+  if (uploadOptions?.upload) {
+    const { aid, uid, config, removeOriginAfterUploadCheck } = uploadOptions;
+    const extraOptions = {
+      afterUploadDeletAction: removeOriginAfterUploadCheck === true ? "deleteAfterCheck" : "none",
+    } as const;
+    task.on("task-end", async () => {
+      if (!task.output) return;
+      try {
+        if (aid) {
+          await biliApi.editMedia(aid, [task.output], config, uid, extraOptions);
+        } else {
+          await biliApi.addMedia([task.output], config, uid, extraOptions);
+        }
+      } catch (error) {
+        log.error("压制完成后创建投稿任务失败", error);
       }
     });
   }
