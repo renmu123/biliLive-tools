@@ -299,7 +299,7 @@ const addConvertDanmu2AssTask = async (
     },
     {
       onEnd: async () => {
-        if (options.removeOrigin) {
+        if (options.removeOrigin && (await pathExists(output))) {
           await trashItem(originInput);
         }
 
