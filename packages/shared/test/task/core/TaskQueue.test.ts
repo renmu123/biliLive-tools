@@ -1,4 +1,5 @@
-import { TaskQueue, AbstractTask } from "../../../src/task/task.js";
+import EventEmitter from "node:events";
+import { TaskQueue, AbstractTask, BiliDownloadVideoTask } from "../../../src/task/task.js";
 import { TaskType } from "../../../src/enum.js";
 import { sleep } from "../../../src/utils/index.js";
 import { expect, describe, it, beforeEach, vi } from "vitest";
@@ -30,6 +31,38 @@ describe("TaskQueue", () => {
     expect(taskQueue.list()).toContain(task);
   });
 
+  it("取消运行中的 B 站下载后立即启动下一项，并遵守并发上限", () => {
+    taskQueue.appConfig.getAll().task.biliDownloadMaxNum = 1;
+    const createDownload = (name: string) => {
+      const command = { emitter: new EventEmitter(), start: vi.fn(), cancel: vi.fn() };
+      return new BiliDownloadVideoTask(
+        command as unknown as BiliDownloadVideoTask["command"],
+        { name },
+        {},
+      );
+    };
+    const first = createDownload("A");
+    const second = createDownload("B");
+    const third = createDownload("C");
+    const onCancel = vi.fn();
+    const onStart = vi.fn();
+    taskQueue.on("task-cancel", onCancel);
+    second.on("task-start", onStart);
+    for (const task of [first, second, third]) taskQueue.addTask(task, false);
+    expect(first.status).toBe("running");
+    expect(second.status).toBe("pending");
+
+    taskQueue.cancel(first.taskId);
+
+    expect(first.status).toBe("canceled");
+    expect(first.command.cancel).toHaveBeenCalledOnce();
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith({ taskId: first.taskId, autoStart: true });
+    expect(second.status).toBe("running");
+    expect(second.command.start).toHaveBeenCalledOnce();
+    expect(onStart).toHaveBeenCalledExactlyOnceWith({ taskId: second.taskId });
+    expect(third.status).toBe("pending");
+  });
+
   it("should remove the oldest completed task when the maximum task count is reached", () => {
     // @ts-ignore
     taskQueue.appConfig = {
@@ -49,6 +82,34 @@ describe("TaskQueue", () => {
 
     expect(taskQueue.list()).toEqual([latestCompletedTask, newTask]);
   });
+
+  it.each(["pending", "running", "paused"] as const)(
+    "父任务为 %s 时跳过已完成的子任务，父任务结束后恢复清理",
+    (status) => {
+      taskQueue.appConfig.getAll().task.maxNum = 3;
+      const parent = new TestTask();
+      parent.status = status;
+      const part = new TestTask();
+      part.pid = parent.taskId;
+      part.status = "completed";
+      const other = new TestTask();
+      other.status = "completed";
+      const removed = vi.fn();
+      part.on("task-removed-queue", removed);
+      for (const task of [part, parent, other]) taskQueue.addTask(task);
+
+      const next = new TestTask();
+      taskQueue.addTask(next);
+      expect(taskQueue.list()).toEqual([part, parent, next]);
+      expect(removed).not.toHaveBeenCalled();
+
+      parent.status = "completed";
+      const last = new TestTask();
+      taskQueue.addTask(last);
+      expect(taskQueue.list()).toEqual([parent, next, last]);
+      expect(removed).toHaveBeenCalledOnce();
+    },
+  );
 
   it("should not remove unfinished tasks when the maximum task count is reached", () => {
     // @ts-ignore

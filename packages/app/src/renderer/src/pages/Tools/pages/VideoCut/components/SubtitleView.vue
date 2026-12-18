@@ -84,6 +84,7 @@ import { AddOutline, EllipsisVertical } from "@vicons/ionicons5";
 import SrtParser from "srt-parser-2";
 import { useSegmentStore, useSubtitles } from "@renderer/stores";
 import { secondsToTimemark } from "@renderer/utils";
+import { formatSrtTime as formatTime } from "@renderer/utils/srt";
 
 import type VideoPlayer from "./components/VideoPlayer.vue";
 
@@ -347,15 +348,6 @@ function flushToStore() {
 const seekVideo = (seconds: number) => {
   videoInstance.value.seek = seconds + 0.01;
 };
-
-/** 秒数 → SRT 时间字符串 HH:MM:SS,mmm */
-function formatTime(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  const ms = Math.round((seconds - Math.floor(seconds)) * 1000);
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
-}
 
 /** SRT 时间字符串 → 秒数 */
 function parseTimeToSeconds(timeStr: string): number {

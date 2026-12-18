@@ -25,4 +25,7 @@ export default class StatisticsService {
       this.statisticsModel.add(create);
     }
   }
+  delete(key: Key) {
+    return this.statisticsModel.deleteBy("stat_key", key);
+  }
 }

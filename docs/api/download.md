@@ -20,6 +20,7 @@
 - 虎牙: `https://www.huya.com/video/play/1043151558.html`
 - B 站视频: `https://www.bilibili.com/video/BVxxx`
 - B 站直播录像: `https://live.bilibili.com/123456`
+- B 站视频或直播间短链接: `https://bili2233.cn/短码`
 - 快手: `https://www.kuaishou.com/playback/xxx`
 
 **请求示例:**

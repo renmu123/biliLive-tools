@@ -10,6 +10,7 @@ import fs from "fs-extra";
 import trash from "trash";
 
 import { appConfig } from "../config.js";
+import { closeFileStream } from "./fileStream.js";
 export * from "./webhook.js";
 export * from "./crypto.js";
 export * from "./externalEvent.js";
@@ -320,22 +321,27 @@ export function getTempPath() {
   return cacheFolder;
 }
 
+export async function* iterateFileLines(filePath: string) {
+  const stream = fs.createReadStream(filePath, { encoding: "utf8" });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    yield* rl;
+  } finally {
+    // 提前结束迭代时，readline 只会暂停底层文件流，需等待文件句柄关闭。
+    rl.close();
+    await closeFileStream(stream);
+  }
+}
+
 export async function readLines(
   filePath: string,
   startLine: number,
   endLine: number,
 ): Promise<string[]> {
-  const fileStream = fs.createReadStream(filePath);
-
-  const rl = readline.createInterface({
-    input: fileStream,
-    crlfDelay: Infinity,
-  });
-
   const lines: string[] = [];
   let currentLine = 0;
 
-  for await (const line of rl) {
+  for await (const line of iterateFileLines(filePath)) {
     currentLine++;
     if (currentLine >= startLine) {
       lines.push(line);
@@ -345,7 +351,6 @@ export async function readLines(
     }
   }
 
-  rl.close();
   return lines;
 }
 

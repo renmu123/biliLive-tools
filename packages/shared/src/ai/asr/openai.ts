@@ -2,6 +2,7 @@ import axios, { AxiosInstance } from "axios";
 import fs from "fs-extra";
 import FormData from "form-data";
 import logger from "../../utils/log.js";
+import { closeFileStream } from "../../utils/fileStream.js";
 
 /**
  * OpenAI Whisper ASR 配置接口
@@ -200,24 +201,25 @@ export class OpenAIWhisperASR {
     }
 
     // 创建 FormData
-    const formData = new FormData();
-    formData.append("file", fs.createReadStream(filePath));
-    formData.append("model", this.model);
-    formData.append("response_format", "verbose_json"); // 使用 verbose_json 获取时间戳
-
-    if (options?.prompt) {
-      formData.append("prompt", options.prompt);
-    }
-
-    if (options?.language) {
-      formData.append("language", options.language);
-    }
-
-    if (options?.temperature !== undefined) {
-      formData.append("temperature", options.temperature.toString());
-    }
-
+    const fileStream = fs.createReadStream(filePath);
     try {
+      const formData = new FormData();
+      formData.append("file", fileStream);
+      formData.append("model", this.model);
+      formData.append("response_format", "verbose_json"); // 使用 verbose_json 获取时间戳
+
+      if (options?.prompt) {
+        formData.append("prompt", options.prompt);
+      }
+
+      if (options?.language) {
+        formData.append("language", options.language);
+      }
+
+      if (options?.temperature !== undefined) {
+        formData.append("temperature", options.temperature.toString());
+      }
+
       const response = await this.client.post<OpenAITranscriptionResponse>(
         "/audio/transcriptions",
         formData,
@@ -234,6 +236,8 @@ export class OpenAIWhisperASR {
       const errorMessage = error.response?.data?.error?.message || error.message || "未知错误";
       this.logger.error(`OpenAI Whisper 识别失败: ${errorMessage}`);
       throw new Error(`OpenAI Whisper 识别失败: ${errorMessage}`);
+    } finally {
+      await closeFileStream(fileStream);
     }
   }
 }

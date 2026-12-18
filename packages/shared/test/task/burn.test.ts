@@ -1,14 +1,15 @@
+import { setImmediate } from "node:timers/promises";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import ffmpeg from "@renmu/fluent-ffmpeg";
 import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
 import { DANMU_DEAFULT_CONFIG } from "../../src/presets/danmuPreset.js";
 import { burn } from "../../src/task/video.js";
-import { taskQueue } from "../../src/task/task.js";
+import { DanmuTask, taskQueue } from "../../src/task/task.js";
 import * as danmu from "../../src/task/danmu.js";
 import * as utils from "../../src/utils/index.js";
 
-describe("burn - 无弹幕压制", () => {
+describe("burn", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -29,6 +30,104 @@ describe("burn - 无弹幕压制", () => {
       });
     });
     vi.spyOn(utils, "pathExists").mockResolvedValue(true);
+  });
+
+  describe("弹幕压制文件清理", () => {
+    const files = { videoFilePath: "input.mp4", subtitleFilePath: "input.xml" };
+    const options: Parameters<typeof burn>[2] = {
+      danmaOptions: DANMU_DEAFULT_CONFIG,
+      ffmpegOptions: { encoder: "libx264", audioCodec: "copy" },
+      hasHotProgress: false,
+      hotProgressOptions: { interval: 30, height: 60, color: "#fff", fillColor: "#000" },
+      removeOrigin: true,
+      override: true,
+      saveType: 1,
+    };
+
+    beforeEach(() => {
+      vi.useRealTimers();
+      vi.spyOn(utils, "trashItem").mockResolvedValue(undefined);
+      vi.spyOn(utils, "deleteFile").mockResolvedValue(undefined);
+      vi.spyOn(utils, "getTempPath").mockReturnValue("temp");
+      vi.spyOn(utils, "parseSavePath").mockResolvedValue("temp");
+      vi.spyOn(utils, "pathExists").mockImplementation(
+        async (file) => file === "input.ass" || !file.endsWith(".ass"),
+      );
+      vi.spyOn(utils, "iterateFileLines").mockImplementation(async function* () {
+        yield "<d>弹幕</d>";
+      });
+      vi.spyOn(taskQueue, "addTask").mockImplementation((task) => {
+        if (task instanceof DanmuTask) {
+          vi.spyOn(task.danmu!, "convertXml2Ass").mockImplementation(() => setImmediate());
+          task.exec();
+        }
+      });
+    });
+
+    it.each([false, true])(
+      "压制成功后清理 XML 转换出的临时 ASS，按设置移除源文件 removeOrigin=%s",
+      async (removeOrigin) => {
+        const task = await burn(files, "output.mp4", { ...options, removeOrigin });
+        const tempAss = vi.mocked(taskQueue.addTask).mock.calls[0][0].output;
+        expect(tempAss).toMatch(/\.ass$/);
+        expect(utils.deleteFile).not.toHaveBeenCalled();
+        expect(utils.trashItem).not.toHaveBeenCalled();
+        task.command!.emit("end");
+        await setImmediate();
+        expect(utils.deleteFile).toHaveBeenCalledExactlyOnceWith(tempAss);
+        expect(utils.trashItem).toHaveBeenCalledTimes(removeOrigin ? 2 : 0);
+        if (removeOrigin) {
+          expect(utils.trashItem).toHaveBeenCalledWith("input.xml");
+          expect(utils.trashItem).toHaveBeenCalledWith("input.mp4");
+        }
+      },
+    );
+
+    it.each([false, true])("直接传入的 ASS 按源文件处理 removeOrigin=%s", async (removeOrigin) => {
+      const task = await burn({ ...files, subtitleFilePath: "input.ass" }, "output.mp4", {
+        ...options,
+        removeOrigin,
+      });
+      task.command!.emit("end");
+      await setImmediate();
+      expect(utils.deleteFile).not.toHaveBeenCalled();
+      expect(utils.trashItem).toHaveBeenCalledTimes(removeOrigin ? 2 : 0);
+      if (removeOrigin) {
+        expect(utils.trashItem).toHaveBeenCalledWith("input.ass");
+        expect(utils.trashItem).toHaveBeenCalledWith("input.mp4");
+      }
+    });
+
+    it("目标视频已存在时保留源文件", async () => {
+      await expect(burn(files, "output.mp4", { ...options, override: false })).rejects.toThrow(
+        "文件已存在",
+      );
+      expect(utils.trashItem).not.toHaveBeenCalled();
+    });
+
+    it("高能进度条生成失败时保留源文件", async () => {
+      vi.spyOn(danmu, "genHotProgress").mockRejectedValue(new Error("生成失败"));
+      await expect(burn(files, "output.mp4", { ...options, hasHotProgress: true })).rejects.toThrow(
+        "生成失败",
+      );
+      expect(utils.trashItem).not.toHaveBeenCalled();
+    });
+
+    it.each(["压制失败", "取消排队"])("%s 时保留源文件", async (reason) => {
+      const task = await burn(files, "output.mp4", options);
+      if (reason === "压制失败") task.command!.emit("error", new Error("FFmpeg error"));
+      else task.kill();
+      await setImmediate();
+      expect(utils.trashItem).not.toHaveBeenCalled();
+    });
+
+    it("忽略弹幕时保留 XML，仅移除源视频", async () => {
+      const task = await burn(files, "output.mp4", { ...options, ignoreDanmu: true });
+      task.command!.emit("end");
+      await setImmediate();
+      expect(utils.deleteFile).not.toHaveBeenCalled();
+      expect(utils.trashItem).toHaveBeenCalledExactlyOnceWith("input.mp4");
+    });
   });
 
   it.each(["empty.xml", "missing.xml", "missing.ass"])(

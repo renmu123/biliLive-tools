@@ -13,7 +13,7 @@ export type Item = {
 };
 
 interface Events {
-  update: (aid: number, status: "completed" | "error", data: Item) => void;
+  [event: `update:${number}`]: (status: "completed" | "error", data: Item) => void;
 }
 export default class BiliCheckQueue extends TypedEmitter<Events> {
   list: {
@@ -29,24 +29,25 @@ export default class BiliCheckQueue extends TypedEmitter<Events> {
     this.appConfig = appConfig;
   }
   add(data: { aid: number; uid: number }) {
-    if (this.list.some((item) => item.aid === data.aid)) return;
-    this.list.push({
-      uid: data.uid,
-      aid: data.aid,
-      startTime: Date.now(),
-      status: "pending",
-    });
+    const index = this.list.findIndex((item) => item.aid === data.aid);
+    const item = { ...data, startTime: Date.now(), status: "pending" as const };
+    // 追加分 P 时替换队列项，让正在进行的查询结果失效，保留同一稿件的监听器。
+    if (index === -1) this.list.push(item);
+    else this.list[index] = item;
   }
   /**
    * 过滤出通过审核的稿件
    */
   async check() {
+    const now = Date.now();
     this.list = this.list.filter((item) => {
-      const now = Date.now();
-      return now - item.startTime < 1000 * 60 * 60 * 24;
+      if (now - item.startTime < 1000 * 60 * 60 * 24) return true;
+      this.removeAllListeners(`update:${item.aid}`);
+      return false;
     });
 
-    const uids = new Set(this.list.map((item) => item.uid));
+    const batch = this.list.slice();
+    const uids = new Set(batch.map((item) => item.uid));
     const mediaList: Item[] = [];
     // 先找一下第一页内容，绝大部分情况下都是在第一页
     for (const uid of uids) {
@@ -67,7 +68,7 @@ export default class BiliCheckQueue extends TypedEmitter<Events> {
       }
     }
     // 如果没有找到，那就根据详情页查询
-    for (const item of this.list) {
+    for (const item of batch) {
       if (mediaList.some((media) => media.aid === item.aid)) continue;
       try {
         const media = await retryWithAxiosError(() =>
@@ -84,19 +85,22 @@ export default class BiliCheckQueue extends TypedEmitter<Events> {
       }
     }
 
-    for (const item of this.list) {
+    for (const item of batch) {
+      if (!this.list.includes(item)) continue;
+      const event = `update:${item.aid}` as const;
       const media = mediaList.find((media) => media.aid === item.aid);
       if (!media) {
         // 经过两次查询还未找到，那大概是稿件不存在，为用户主动删除，不要触发状态变更并进行通知
         log.error("未找到稿件", item);
         item.status = "error";
+        this.removeAllListeners(event);
         continue;
       }
 
       if (media.state === 0) {
         // 通过审核
         item.status = "completed";
-        this.emit("update", media.aid, "completed", media);
+        this.emit(event, "completed", media);
       } else if (media.state < 0) {
         if (
           media.state === -30 ||
@@ -110,13 +114,13 @@ export default class BiliCheckQueue extends TypedEmitter<Events> {
         } else if (media.state === -50 || media.state === -40) {
           // -50: 仅自己可见 -40: 通过审核，等待发布 ，不需要触发错误
           item.status = "completed";
-          this.emit("update", media.aid, "completed", media);
+          this.emit(event, "completed", media);
         } else {
           item.status = "error";
-          this.emit("update", media.aid, "error", media);
+          this.emit(event, "error", media);
         }
       } else {
-        this.emit("update", media.aid, "error", media);
+        this.emit(event, "error", media);
         log.warn("稿件状态未检测成功", media);
       }
     }

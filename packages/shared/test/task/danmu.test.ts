@@ -12,6 +12,7 @@ import {
   generateMergedXmlContent,
   processXmlItems,
   mergeXml,
+  isEmptyDanmu,
   convertXml2Ass,
 } from "../../src/task/danmu.js";
 
@@ -232,6 +233,46 @@ describe("generateMergedXmlContent", () => {
 
     expect(cells[1].textContent).toBe("01:01:01.125");
     expect(cells[2].innerHTML).toContain(">123456</a>");
+  });
+});
+
+describe("弹幕 XML 文件句柄", () => {
+  it.each(["mergeXml", "isEmptyDanmu"])("%s 提前停止读取时应关闭输入文件", async (operation) => {
+    const directory = await fs.mkdtemp(join(tmpdir(), "bililive-xml-stream-"));
+    const inputs = ["a", "b"].map((name) => ({
+      videoPath: join(directory, `${name}.flv`),
+      danmakuPath: join(directory, `${name}.xml`),
+    }));
+    const readVideoMeta = vi.spyOn(video, "readVideoMeta").mockResolvedValue({
+      format: { duration: 10 },
+    } as Awaited<ReturnType<typeof video.readVideoMeta>>);
+    const createReadStream = vi.spyOn(fs, "createReadStream");
+    try {
+      // 超过 30 行和读缓冲区大小，确保提前退出时还没读到文件末尾。
+      const line = '<d p="1,1,25,16777215,0,0,123456,0">测试弹幕</d>\n';
+      for (const { danmakuPath } of inputs) {
+        await fs.writeFile(danmakuPath, `<i>\n${line.repeat(4096)}</i>`);
+      }
+
+      if (operation === "mergeXml") {
+        await mergeXml(inputs);
+      } else {
+        for (const { danmakuPath } of inputs) {
+          expect(await isEmptyDanmu(danmakuPath)).toBe(false);
+        }
+      }
+
+      expect(createReadStream.mock.results.map(({ value }) => value)).toMatchObject(
+        inputs.map(({ danmakuPath }) => ({ path: danmakuPath, closed: true })),
+      );
+    } finally {
+      for (const result of createReadStream.mock.results) {
+        if (result.type === "return") result.value.destroy();
+      }
+      createReadStream.mockRestore();
+      readVideoMeta.mockRestore();
+      await fs.remove(directory);
+    }
   });
 });
 

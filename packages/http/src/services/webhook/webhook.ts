@@ -177,7 +177,8 @@ export class WebhookHandler {
       // 原始视频，可能被转码、同步、上传非弹幕版
       const shouldRemove = config.afterConvertRemoveVideoRaw;
       if (config.videoPresetId) {
-        this.fileRefManager.addRef(filePath, shouldRemove);
+        // PK 优化可能跳过转码，等拿到输出路径再决定是否删除原文件。
+        this.fileRefManager.addRef(filePath);
       }
       if (syncConfig?.targetFiles.includes("source")) {
         this.fileRefManager.addRef(filePath, shouldRemove);
@@ -284,7 +285,11 @@ export class WebhookHandler {
     log.debug("processingResult", processingResult, options.filePath, context.part.filePath);
     this.collectTasks(context.part.filePath, "handledVideo", config);
     if (processingResult.conversionSuccessful) {
-      this.fileRefManager.releaseRef(options.filePath);
+      const hasNewOutput = context.part.filePath !== options.filePath;
+      this.fileRefManager.releaseRef(
+        options.filePath,
+        hasNewOutput && config.afterConvertRemoveVideoRaw,
+      );
     }
     if (xmlFilePath && processingResult.danmuConversionSuccessful) {
       this.fileRefManager.releaseRef(xmlFilePath);
@@ -359,6 +364,7 @@ export class WebhookHandler {
         },
         {
           removeVideo: config.removeSourceAferrConvert2Mp4 ?? true,
+          autoRun: true,
         },
       );
 
@@ -476,6 +482,7 @@ export class WebhookHandler {
           removeVideo: false,
           suffix: "-后处理",
           limitTime: config.videoHandleTime,
+          autoRun: false,
         });
         context.part.filePath = output;
         conversionSuccessful = true;
@@ -609,6 +616,7 @@ export class WebhookHandler {
         policy: "skip",
         type: syncConfig.syncSource,
         aliyunpanDriveType: syncConfig.aliyunpanDriveType,
+        stringFilters: syncConfig.stringFilters,
       });
       log.info(`开始同步${fileType}文件: ${filePath}`);
 
@@ -795,6 +803,7 @@ export class WebhookHandler {
       removeVideo: boolean;
       suffix?: string;
       limitTime?: [string, string];
+      autoRun?: boolean;
     },
   ): Promise<string> {
     const { dir, name } = path.parse(videoFile);
@@ -820,7 +829,7 @@ export class WebhookHandler {
       savePath: dir,
       override: false,
       removeOrigin: options.removeVideo,
-      autoRun: true,
+      autoRun: options.autoRun ?? true,
     });
 
     return new Promise((resolve, reject) => {

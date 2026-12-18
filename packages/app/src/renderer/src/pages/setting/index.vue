@@ -439,6 +439,7 @@
     v-model:visible="roomDetailVisible"
     v-model:data="tempRoomDetail"
     :type="roomType"
+    :rooms="config.webhook?.rooms ?? {}"
     :biliup-presets-options="presetsOptions"
     :ffmpeg-options="ffmpegOptions"
     :global-fields-obj="roomGlobalCheckObj"
@@ -765,7 +766,7 @@ const handleRoomDetail = (roomId: string) => {
   const room = config.value.webhook.rooms[roomId];
   tempRoomDetail.value = {
     id: roomId,
-    ...room,
+    ...cloneDeep(room),
   };
 
   const noGlobalFields = room.noGlobal ?? [];
@@ -773,7 +774,7 @@ const handleRoomDetail = (roomId: string) => {
     roomGlobalCheckObj.value[key] = !noGlobalFields.includes(key);
 
     if (roomGlobalCheckObj.value[key]) {
-      tempRoomDetail.value[key] = webhookDefaultValue.value[key];
+      tempRoomDetail.value[key] = cloneDeep(webhookDefaultValue.value[key]);
     }
   }
 
@@ -835,7 +836,7 @@ const addRoom = () => {
     id: undefined,
     open: true,
     remark: "",
-    ...toRaw(webhookDefaultValue.value),
+    ...cloneDeep(webhookDefaultValue.value),
   };
   console.log("tempRoomDetail", tempRoomDetail.value);
   roomDetailVisible.value = true;

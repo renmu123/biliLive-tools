@@ -22,6 +22,7 @@ async function download(
       maxRetries: 5,
       delay: 3000,
     },
+    override: options.override ?? false,
   });
   const task = new DouyinDownloadVideoTask(downloader, {
     name: `下载任务：${path.parse(output).name}`,

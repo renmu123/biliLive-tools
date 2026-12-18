@@ -81,7 +81,7 @@ export const sendTaskNotify = (event: NotificationTaskStatus, taskId: string): v
       }
       break;
     case TaskType.douyuDownload:
-      if (taskConfig.download.includes(event)) {
+      if (taskConfig.douyuDownload.includes(event)) {
         sendNotify(title, desp, notifyOptions);
       }
       break;

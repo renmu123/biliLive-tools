@@ -1,8 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
-import { finished } from "node:stream/promises";
+import { pipeline } from "node:stream/promises";
 import { DebouncedFunc, throttle, range } from "lodash-es";
 import filenamify from "filenamify";
 
@@ -312,9 +311,12 @@ export async function downloadImage(imageUrl: string, savePath: string) {
   if (!res.body) {
     throw new Error("No body in response");
   }
-  const fileStream = fs.createWriteStream(savePath, { flags: "wx" });
-  // @ts-ignore
-  await finished(Readable.fromWeb(res.body).pipe(fileStream));
+  const file = fs.createWriteStream(savePath, { flags: "wx" });
+  try {
+    await pipeline(res.body, file);
+  } finally {
+    await new Promise<void>((resolve) => file.close(() => resolve()));
+  }
 }
 
 const md5 = (str: string) => {

@@ -176,6 +176,7 @@ export class FFmpegTask extends AbstractTask {
     });
     command.on("end", async () => {
       try {
+        this.endTime = Date.now();
         // 如果任务是被中断的，走这个逻辑
         if (this.isInterrupted) {
           const msg = `task ${this.taskId} error: isInterrupted`;
@@ -194,7 +195,6 @@ export class FFmpegTask extends AbstractTask {
           this.emitter.emit("task-end", { taskId: this.taskId });
         }
       } finally {
-        this.endTime = Date.now();
         this.releaseCommand();
       }
     });
@@ -234,7 +234,7 @@ export class FFmpegTask extends AbstractTask {
     this.command.run();
   }
   pause() {
-    if (this.status !== "running") return;
+    if (this.status !== "running" || this.isInterrupted) return;
     if (!this.command) return;
     if (isWin32) {
       getNtSuspend().suspend(this.command.ffmpegProc.pid);
@@ -263,17 +263,15 @@ export class FFmpegTask extends AbstractTask {
     if (this.status === "completed" || this.status === "error" || this.status === "canceled")
       return;
     if (this.status === "pending") return this.kill();
-    if (!this.command) return;
-    if (this.status === "paused") {
-      if (isWin32) {
-        getNtSuspend().resume(this.command.ffmpegProc.pid);
-      }
-    }
-    // @ts-ignore
-    this.command.ffmpegProc.stdin.write("q");
-    log.warn(`task ${this.taskId} interrupted`);
+    const stdin = this.command?.ffmpegProc?.stdin;
+    if (!stdin || this.isInterrupted) return;
+
+    // 暂停的进程无法读取 q，恢复后等待 end 或 error 事件再结束任务。
+    if (this.status === "paused") this.resume();
     this.isInterrupted = true;
-    this.status = "error";
+    this.action = ["kill"];
+    stdin.write("q");
+    log.warn(`task ${this.taskId} interrupted`);
     return true;
   }
   kill() {
@@ -467,9 +465,6 @@ export class BiliPartVideoTask extends AbstractTask {
       }
     }
 
-    this.status = "running";
-    this.startTime = Date.now();
-    this.emitter.emit("task-start", { taskId: this.taskId });
     this.scheduleStalledProgressTimer();
     command.upload();
 
@@ -563,7 +558,7 @@ export class BiliVideoTask extends AbstractTask {
   lastUpdateTimeKey: string = "";
   callback: {
     onStart?: () => void;
-    onEnd?: (output: { aid: number; bvid: string }) => void;
+    onEnd?: (output: { aid: number; bvid: string }, submittedPaths: ReadonlySet<string>) => void;
     onError?: (err: string) => void;
     onProgress?: (progress: number) => any;
   };
@@ -572,12 +567,7 @@ export class BiliVideoTask extends AbstractTask {
       name: string;
       uid: number;
     },
-    callback: {
-      onStart?: () => void;
-      onEnd?: (output: { aid: number; bvid: string }) => void;
-      onError?: (err: string) => void;
-      onProgress?: (progress: number) => any;
-    },
+    callback: BiliVideoTask["callback"],
   ) {
     super();
     this.progress = 0;
@@ -724,12 +714,7 @@ export class BiliAddVideoTask extends BiliVideoTask {
       uid: number;
       mediaOptions: BiliupConfig;
     },
-    callback: {
-      onStart?: () => void;
-      onEnd?: (output: { aid: number; bvid: string }) => void;
-      onError?: (err: string) => void;
-      onProgress?: (progress: number) => any;
-    },
+    callback: BiliVideoTask["callback"],
   ) {
     super(options, callback);
     this.mediaOptions = options.mediaOptions;
@@ -789,7 +774,7 @@ export class BiliAddVideoTask extends BiliVideoTask {
       );
       this.status = "completed";
       this.progress = 100;
-      this.callback.onEnd && this.callback.onEnd(data);
+      this.callback.onEnd?.(data, new Set(parts.map((part) => part.filePath)));
       this.output = String(data.aid);
       this.emitter.emit("task-end", { taskId: this.taskId, data: parts });
       uploadPartService.removeByCids(parts.map((part) => part.cid));
@@ -828,12 +813,7 @@ export class BiliEditVideoTask extends BiliVideoTask {
       aid: number;
       sortParams?: { filePath: string; cid?: number }[];
     },
-    callback: {
-      onStart?: () => void;
-      onEnd?: (output: { aid: number; bvid: string }) => void;
-      onError?: (err: string) => void;
-      onProgress?: (progress: number) => any;
-    },
+    callback: BiliVideoTask["callback"],
   ) {
     super(options, callback);
     this.aid = options.aid;
@@ -912,7 +892,7 @@ export class BiliEditVideoTask extends BiliVideoTask {
       );
       this.status = "completed";
       this.progress = 100;
-      this.callback.onEnd && this.callback.onEnd(data);
+      this.callback.onEnd?.(data, new Set(parts.map((part) => part.filePath)));
       this.output = String(data.aid);
       this.emitter.emit("task-end", { taskId: this.taskId, data: parts });
       uploadPartService.removeByCids(parts.map((part) => part.cid));
@@ -1095,9 +1075,9 @@ export class M3U8DownloadTask extends AbstractTask {
       this.status = "completed";
       this.progress = 100;
       this.output = output;
-      callback.onEnd && (await callback.onEnd(output));
       this.emitter.emit("task-end", { taskId: this.taskId });
       this.endTime = Date.now();
+      callback.onEnd && (await callback.onEnd(output));
     });
     command.on("error", (err) => {
       log.error(`task ${this.taskId} error: ${err}`);
@@ -1334,17 +1314,19 @@ export class SyncTask extends AbstractTask {
     if (!this.instance) return;
     if (["running", "paused", "completed", "canceled"].includes(this.status)) return;
     const instance = this.instance;
-    this.callback.onStart && this.callback.onStart();
     this.status = "running";
     this.progress = 0;
-    this.emitter.emit("task-start", { taskId: this.taskId });
     this.startTime = Date.now();
+    this.endTime = undefined;
+    this.callback.onStart && this.callback.onStart();
+    this.emitter.emit("task-start", { taskId: this.taskId });
     instance
       .uploadFile(this.input, this.output, {
         retry: this?.options?.retry,
         policy: this?.options?.policy,
       })
       .then(() => {
+        this.endTime = Date.now();
         if (this.status === "canceled") return;
         this.status = "completed";
         this.callback.onEnd && this.callback.onEnd(this.output as string);
@@ -1352,6 +1334,8 @@ export class SyncTask extends AbstractTask {
         this.emitter.emit("task-end", { taskId: this.taskId });
       })
       .catch((err) => {
+        // 失败事件可能立即触发重试，不能在 finally 中覆盖新一轮的计时。
+        this.endTime = Date.now();
         if (this.status === "canceled") return;
         console.log("upload error", err);
         this.status = "error";
@@ -1360,7 +1344,6 @@ export class SyncTask extends AbstractTask {
         this.emitter.emit("task-error", { taskId: this.taskId, error: err });
       })
       .finally(() => {
-        this.endTime = Date.now();
         if (this.status === "completed" || this.status === "canceled") {
           this.releaseInstance();
         }

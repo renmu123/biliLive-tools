@@ -109,12 +109,15 @@ export function useWaveform(videoInstance: Ref<Artplayer | null>) {
     if (waveformLoading.value) return;
     if (!waveformVisible.value) return;
 
+    const player = videoInstance.value;
     waveformLoading.value = true;
     let peaks: any[] = [];
     try {
       const res = await taskApi.extractPeaks(rawVideoFile);
+      if (currentVideoFile !== rawVideoFile || videoInstance.value !== player) return;
       peaks = res.output.data;
     } catch (error) {
+      if (currentVideoFile !== rawVideoFile || videoInstance.value !== player) return;
       waveformLoading.value = false;
       console.error("Error extracting audio for waveform:", error);
       return { error: "提取音频失败，无法生成波形图。" };
@@ -253,6 +256,8 @@ export function useWaveform(videoInstance: Ref<Artplayer | null>) {
    * 销毁波形图
    */
   const destroyWaveform = () => {
+    currentVideoFile = null;
+    waveformLoading.value = false;
     // 先清理监听器
     cleanupSyncWithVideo();
 
@@ -270,7 +275,6 @@ export function useWaveform(videoInstance: Ref<Artplayer | null>) {
     if (ws.value) {
       ws.value.destroy();
       ws.value = null;
-      waveformLoading.value = false;
     }
   };
 

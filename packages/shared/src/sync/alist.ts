@@ -2,11 +2,13 @@ import path from "node:path";
 import http from "node:http";
 import https from "node:https";
 import { URL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 
 import fs from "fs-extra";
 import Throttle from "@renmu/throttle";
 import logger from "../utils/log.js";
 import { combineURLs } from "../utils/combineURLs.js";
+import { closeFileStream } from "../utils/fileStream.js";
 import { TypedEmitter } from "tiny-typed-emitter";
 import axios, { AxiosInstance } from "axios";
 import { SpeedCalculator } from "../utils/speedCalculator.js";
@@ -282,18 +284,7 @@ export class Alist extends TypedEmitter<AlistEvents> {
     if (this.abortController) {
       this.logger.info("取消上传操作");
       this.abortController.abort();
-      this.abortController = null;
-      // 重置进度追踪
-      this.speedCalculator.reset();
     }
-  }
-
-  /**
-   * 延迟函数
-   * @param ms 延迟毫秒数
-   */
-  private async delay(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**
@@ -306,40 +297,52 @@ export class Alist extends TypedEmitter<AlistEvents> {
   public async uploadFile(
     localFilePath: string,
     remoteDir: string = "",
-    options?: {
+    _options?: {
       /** 覆盖选项: overwrite(覆盖)、skip(跳过) */
       policy?: "overwrite" | "skip";
     },
   ): Promise<void> {
+    const controller = new AbortController();
+    this.abortController = controller;
+    try {
+      await this.uploadWithRetry(localFilePath, remoteDir, controller.signal);
+    } catch (error: any) {
+      if (error?.name === "AbortError") {
+        this.logger.info("上传已取消");
+        this.emit("canceled", "上传已取消");
+      }
+      throw error;
+    } finally {
+      if (this.abortController === controller) this.abortController = null;
+    }
+  }
+
+  private async uploadWithRetry(localFilePath: string, remoteDir: string, signal: AbortSignal) {
     const maxRetries = this.retry;
     const retryDelay = this.retryDelay;
-
     if (!(await fs.pathExists(localFilePath))) {
       const error = new Error(`文件不存在: ${localFilePath}`);
       this.logger.error(error.message);
       this.emit("error", error);
-      console.log(options);
       throw error;
     }
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        await this.doUpload(localFilePath, remoteDir);
+        signal.throwIfAborted();
+        await this.doUpload(localFilePath, remoteDir, signal);
         return; // 上传成功，退出
       } catch (error: any) {
         // 如果是取消操作，不重试
-        if (error?.name === "AbortError") {
-          this.logger.info("上传已取消");
-          this.emit("canceled", "上传已取消");
-          throw error;
-        }
+        signal.throwIfAborted();
+        if (error?.name === "AbortError") throw error;
 
         // 如果还有重试机会
         if (attempt < maxRetries) {
           this.logger.warn(
             `上传失败 (尝试 ${attempt}/${maxRetries}): ${error?.message || "unknown error"}，${retryDelay / 1000}秒后重试...`,
           );
-          await this.delay(retryDelay);
+          await delay(retryDelay, undefined, { signal });
         } else {
           // 所有重试都失败
           this.logger.error(
@@ -357,7 +360,11 @@ export class Alist extends TypedEmitter<AlistEvents> {
    * @param localFilePath 本地文件路径
    * @param remoteDir 远程目录路径
    */
-  private async doUpload(localFilePath: string, remoteDir: string = ""): Promise<void> {
+  private async doUpload(
+    localFilePath: string,
+    remoteDir: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     if (!this.isLoggedIn()) {
       await this.login();
     }
@@ -388,14 +395,14 @@ export class Alist extends TypedEmitter<AlistEvents> {
     const stat = await fs.stat(localFilePath);
     const fileSize = stat.size;
 
-    // 创建文件流
-    let fileStream = fs.createReadStream(localFilePath, {
+    signal.throwIfAborted();
+    const url = new URL(combineURLs(this.server, "/api/fs/put"));
+    const httpModule = url.protocol === "https:" ? https : http;
+    const throttle = this.limitRate > 0 ? new Throttle(this.limitRate * 1024) : undefined;
+    const source = fs.createReadStream(localFilePath, {
       highWaterMark: 1024 * 1024, // 每次读取 1MB
     });
-
-    if (this.limitRate > 0) {
-      fileStream = fileStream.pipe(new Throttle(this.limitRate * 1024));
-    }
+    const fileStream = throttle ?? source;
 
     // 进度监听
     let uploaded = 0;
@@ -417,26 +424,14 @@ export class Alist extends TypedEmitter<AlistEvents> {
       });
     });
 
-    // 用于取消上传
-    let req: http.ClientRequest;
-    this.abortController = {
-      signal: new AbortController().signal,
-      abort: () => {
-        const uploadCancelError = new Error("上传已取消");
-        uploadCancelError.name = "AbortError";
-        fileStream.destroy();
-        req?.destroy(uploadCancelError);
-        this.emit("canceled", "上传已取消");
-      },
-    };
-
-    const url = new URL(combineURLs(this.server, "/api/fs/put"));
-    const httpModule = url.protocol === "https:" ? https : http;
-
+    let req: http.ClientRequest | undefined;
     try {
       await new Promise<void>((resolve, reject) => {
+        source.on("error", reject);
+        throttle?.on("error", reject);
         req = httpModule.request(
           {
+            signal,
             method: "PUT",
             hostname: url.hostname,
             port: url.port ? Number(url.port) : url.protocol === "https:" ? 443 : 80,
@@ -451,6 +446,7 @@ export class Alist extends TypedEmitter<AlistEvents> {
           },
           (res) => {
             let body = "";
+            res.on("error", reject);
             res.on("data", (chunk) => {
               body += chunk;
             });
@@ -459,9 +455,6 @@ export class Alist extends TypedEmitter<AlistEvents> {
                 if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
                   const result = JSON.parse(body);
                   if (result.code === 200) {
-                    const successMsg = `上传成功: ${localFilePath}`;
-                    this.logger.debug(successMsg);
-                    this.emit("success", successMsg);
                     resolve();
                   } else {
                     reject(new Error(`上传失败: ${result.message || body}`));
@@ -475,16 +468,21 @@ export class Alist extends TypedEmitter<AlistEvents> {
             });
           },
         );
-        req.on("error", (error: any) => {
-          reject(error);
-        });
+        req.on("error", reject);
+        if (throttle) source.pipe(throttle);
         fileStream.pipe(req);
       });
     } finally {
-      this.abortController = null;
-      // 重置进度追踪
+      // 服务器提前响应或限速上传中断时，限速流不会自动关闭源文件。
+      if (!req?.writableFinished) req?.destroy();
+      throttle?.destroy();
+      await closeFileStream(source);
       this.speedCalculator.reset();
     }
+    signal.throwIfAborted();
+    const successMsg = `上传成功: ${localFilePath}`;
+    this.logger.debug(successMsg);
+    this.emit("success", successMsg);
   }
 
   /**

@@ -695,14 +695,6 @@ const subtitleRecognizeHandler = async (segment: Segment) => {
   let modelId: string | undefined = undefined;
 
   const config = appConfig.value;
-  const models = config?.ai?.models || [];
-  if (models.length === 0) {
-    notice.error({
-      title: "请先在设置中配置AI模型",
-      duration: 3000,
-    });
-    return;
-  }
   modelId = config?.ai?.subtitleRecognize?.modelId;
   if (!modelId) {
     notice.error({

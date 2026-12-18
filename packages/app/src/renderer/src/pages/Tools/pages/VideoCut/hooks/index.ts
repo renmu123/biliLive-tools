@@ -38,8 +38,10 @@ export function useProjectManager(
    * @param filePath 项目文件路径
    */
   const loadProjectFile = async (filePath: string) => {
+    const project = files.value;
     try {
       const projectData = await readProjectFile(filePath);
+      if (files.value !== project) return;
 
       // 更新项目路径
       projectFilePath.value = filePath;

@@ -6,6 +6,7 @@ import { DEFAULT_BILIUP_CONFIG } from "@biliLive-tools/shared/presets/videoPrese
 import * as utils from "@biliLive-tools/shared/utils/index.js";
 import * as syncTask from "@biliLive-tools/shared/task/sync.js";
 import * as danmuTask from "@biliLive-tools/shared/task/danmu.js";
+import * as videoTask from "@biliLive-tools/shared/task/video.js";
 
 import type { Options } from "../src/types/webhook.js";
 
@@ -398,6 +399,7 @@ describe("WebhookHandler", () => {
         },
         {
           removeVideo: true,
+          autoRun: true,
         },
       );
       expect(webhookHandler.liveManager.liveData[0].parts[0].filePath).toBe("/path/to/part1.mp4");
@@ -2710,6 +2712,71 @@ describe("Live", () => {
         // @ts-ignore
         const result = await webhookHandler.validateFileSize(config, options);
         expect(result).toBe(true);
+      });
+    });
+
+    describe("视频处理后删除原文件", () => {
+      const open: Options = {
+        event: "FileOpening",
+        filePath: "pk-test.flv",
+        roomId: "123",
+        time: "2026-01-01T00:00:00Z",
+        platform: "blrec",
+        software: "blrec",
+        title: "test",
+        username: "user",
+      };
+      const pair = { open, close: { ...open, event: "FileClosed" as const } };
+
+      beforeEach(() => {
+        vi.mocked(utils.trashItem).mockClear();
+        vi.spyOn(fs, "pathExists").mockResolvedValue(false);
+        vi.spyOn(webhookHandler.configManager, "getConfig").mockReturnValue({
+          ...webhookHandler.configManager.getConfig(open.roomId),
+          minSize: 0,
+          videoPresetId: "test",
+          afterConvertRemoveVideoRaw: true,
+        });
+        vi.spyOn(webhookHandler.ffmpegPreset, "get").mockResolvedValue({
+          id: "test",
+          name: "test",
+          config: { pkOptimize: true },
+        });
+      });
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it("PK 优化跳过转码时保留原视频并释放引用", async () => {
+        const probe = vi
+          .spyOn(videoTask, "analyzeResolutionChanges")
+          .mockResolvedValue([{ width: 1920, height: 1080 }]);
+        await webhookHandler["handleMatchedPair"](pair);
+        expect(probe).toHaveBeenCalledWith(open.filePath);
+        expect(webhookHandler.liveData[0].parts[0].filePath).toBe(open.filePath);
+        expect(webhookHandler["fileRefManager"].hasRef(open.filePath)).toBe(false);
+        expect(utils.trashItem).not.toHaveBeenCalled();
+      });
+
+      it("生成新视频后等待其他引用释放再删除原视频", async () => {
+        const refs = webhookHandler["fileRefManager"];
+        refs.addRef(open.filePath);
+        vi.spyOn(webhookHandler, "transcode").mockResolvedValue("pk-test-后处理.mp4");
+        await webhookHandler["handleMatchedPair"](pair);
+        expect(utils.trashItem).not.toHaveBeenCalled();
+        await refs.releaseRef(open.filePath);
+        expect(utils.trashItem).toHaveBeenCalledExactlyOnceWith(open.filePath);
+      });
+
+      it("跳过转码时保留其他任务独立设置的删除请求", async () => {
+        const refs = webhookHandler["fileRefManager"];
+        refs.addRef(open.filePath, true);
+        vi.spyOn(webhookHandler, "transcode").mockResolvedValue(open.filePath);
+        await webhookHandler["handleMatchedPair"](pair);
+        expect(utils.trashItem).not.toHaveBeenCalled();
+        await refs.releaseRef(open.filePath);
+        expect(utils.trashItem).toHaveBeenCalledExactlyOnceWith(open.filePath);
       });
     });
 

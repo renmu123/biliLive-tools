@@ -8,6 +8,7 @@ import { taskQueue, DouyuDownloadVideoTask } from "../task/task.js";
 import { getBinPath, transcode } from "../task/video.js";
 import { uuid } from "../utils/index.js";
 import { getTempPath, replaceExtName, sleep } from "../utils/index.js";
+import logger from "../utils/log.js";
 
 import type { Video } from "douyu-api";
 
@@ -91,9 +92,16 @@ async function download(
     {
       onEnd: async () => {
         if (options.danmu !== "none" && options.vid) {
-          const danmu = await video.getVideoDanmu(options.vid);
-          const xml = convert2Xml(danmu, options.danmuMeta || {});
-          fs.writeFile(path.join(path.dirname(output), `${path.parse(output).name}.xml`), xml);
+          try {
+            const danmu = await video.getVideoDanmu(options.vid);
+            const xml = convert2Xml(danmu, options.danmuMeta || {});
+            await fs.writeFile(
+              path.join(path.dirname(output), `${path.parse(output).name}.xml`),
+              xml,
+            );
+          } catch (error) {
+            logger.error(`下载弹幕失败: ${error}`);
+          }
         }
 
         const outputName = `${name}.mp4`;
