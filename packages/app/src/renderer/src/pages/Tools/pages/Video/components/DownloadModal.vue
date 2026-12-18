@@ -96,6 +96,22 @@
                 </n-space>
               </n-radio-group>
             </div>
+            <div v-if="props.detail.platform === 'bilibili'" class="option-row">
+              <span class="option-label">字幕（SRT）</span>
+              <n-select
+                v-if="subtitleOptions.length"
+                v-model:value="subtitleLang"
+                :options="subtitleOptions"
+                clearable
+                placeholder="不下载字幕"
+                class="subtitle-select"
+              />
+              <n-text v-else-if="!selectedParts.length" depth="3">请先选择文件</n-text>
+              <n-text v-else-if="selectedParts.some((part) => !part.subtitles)" depth="3">
+                未获取到字幕，请确认已登录 B 站
+              </n-text>
+              <n-text v-else depth="3">暂无字幕</n-text>
+            </div>
             <div v-if="cOptions.hasAudioOnlyOptions" class="option-row">
               <span class="option-label">只下载音频</span>
               <n-switch v-model:value="options.onlyAudio" />
@@ -189,9 +205,42 @@ const emits = defineEmits<{
       override: boolean;
       onlyAudio: boolean;
       onlyDanmu: boolean;
+      subtitleLang?: string;
     },
   ): void;
 }>();
+
+const subtitleLang = ref<string | null>(null);
+const selectedParts = computed(() => {
+  const ids = new Set(selectIds.value);
+  return props.detail.parts.filter((part) => ids.has(part.partId));
+});
+const subtitleOptions = computed(() => {
+  const parts = selectedParts.value;
+  const languages = new Map<string, { label: string; parts: Set<string> }>();
+  for (const part of parts) {
+    for (const { value, label } of part.subtitles ?? []) {
+      const language = languages.get(value) ?? { label, parts: new Set<string>() };
+      language.parts.add(part.partId);
+      languages.set(value, language);
+    }
+  }
+  return Array.from(languages, ([value, language]) => {
+    const { label, parts: availableParts } = language;
+    const count = availableParts.size;
+    return {
+      value,
+      label: count === parts.length ? label : `${label}（${count}/${parts.length} 个分 P）`,
+    };
+  });
+});
+
+watch(showModal, () => {
+  subtitleLang.value = null;
+});
+watch(subtitleOptions, (items) => {
+  if (!items.some((item) => item.value === subtitleLang.value)) subtitleLang.value = null;
+});
 
 const notice = useNotification();
 const download = () => {
@@ -207,6 +256,7 @@ const download = () => {
     ids: selectIds.value,
     savePath: options.savePath,
     danmu: options.danmu,
+    subtitleLang: subtitleLang.value ?? undefined,
     onlyAudio: options.onlyAudio,
     resoltion: options.douyuResolution,
     override: options.override,
@@ -357,6 +407,11 @@ const handleCheckedChange = (value: boolean) => {
 
 .resolution-select {
   width: 180px;
+  max-width: 100%;
+}
+
+.subtitle-select {
+  width: 280px;
   max-width: 100%;
 }
 

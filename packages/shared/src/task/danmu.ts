@@ -1,6 +1,5 @@
 import { join, parse } from "node:path";
 import fs from "fs-extra";
-import readline from "node:readline";
 import { isNumber, cloneDeep } from "lodash-es";
 
 import {
@@ -10,6 +9,7 @@ import {
   getTempPath,
   parseSavePath,
   getUnusedFileName,
+  iterateFileLines,
 } from "../utils/index.js";
 import log from "../utils/log.js";
 import { DanmakuFactory } from "../danmu/danmakuFactory.js";
@@ -299,7 +299,7 @@ const addConvertDanmu2AssTask = async (
     },
     {
       onEnd: async () => {
-        if (options.removeOrigin) {
+        if (options.removeOrigin && (await pathExists(output))) {
           await trashItem(originInput);
         }
 
@@ -373,13 +373,8 @@ export const convertXml2Ass = async (
  *
  */
 export const isEmptyDanmu = async (filepath: string) => {
-  const readStream = fs.createReadStream(filepath, { encoding: "utf8" });
-  const rl = readline.createInterface({
-    input: readStream,
-    crlfDelay: Infinity,
-  });
   // "d": 普通弹幕，"gift": 录播姬 - 普通礼物，"sc": 录播姬 - SuperChat，"guard": 录播姬 - 舰长
-  for await (const line of rl) {
+  for await (const line of iterateFileLines(filepath)) {
     if (
       line.includes("</d>") ||
       line.includes("</gift>") ||

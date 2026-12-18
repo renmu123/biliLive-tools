@@ -32,7 +32,7 @@
                 v-model:checked="clientOptions.removeOriginAfterUploadCheck"
                 style="margin-left: 10px"
               >
-                审核后通过删除源文件
+                审核通过后删除源文件
               </n-checkbox>
             </template>
 

@@ -595,6 +595,7 @@ import DanmuFactorySettingDailog from "@renderer/components/DanmuFactorySettingD
 import { useDanmuPreset, useUserInfoStore } from "@renderer/stores";
 import { formatWebhookTitle, formatWebhookPartTitle } from "@renderer/apis/bili";
 import { templateRef } from "@vueuse/core";
+import { cloneDeep } from "lodash-es";
 import { uploadTitleTemplate } from "@renderer/enums";
 import { SettingsOutline } from "@vicons/ionicons5";
 
@@ -824,7 +825,7 @@ watch(
     for (const key in globalFieldsObj.value) {
       const value = globalFieldsObj.value[key];
       if (value) {
-        data.value[key] = props.globalValue[key];
+        data.value[key] = cloneDeep(props.globalValue[key]);
       }
     }
   },

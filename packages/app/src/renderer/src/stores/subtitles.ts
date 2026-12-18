@@ -1,6 +1,24 @@
 import { defineStore } from "pinia";
+import { ref } from "vue";
 import { v4 as uuid } from "uuid";
-import SrtParser from "srt-parser-2";
+import SrtParser, { type Line } from "srt-parser-2";
+import { formatSrtTime } from "../utils/srt";
+
+function clipLine(line: Line, start: number, end: number): Line[] {
+  const startSeconds = Math.max(line.startSeconds, start);
+  const endSeconds = Math.min(line.endSeconds, end);
+  if (startSeconds >= endSeconds) return [];
+  if (startSeconds === line.startSeconds && endSeconds === line.endSeconds) return [line];
+  return [
+    {
+      ...line,
+      startSeconds,
+      endSeconds,
+      startTime: formatSrtTime(startSeconds),
+      endTime: formatSrtTime(endSeconds),
+    },
+  ];
+}
 
 /**
  * 字幕数据项
@@ -117,7 +135,7 @@ export const useSubtitles = defineStore("subtitles", () => {
     // 1. 以全局字幕为基础节点列表
     const globalSubtitles = getGlobal();
     const globalSubtitle = globalSubtitles.length > 0 ? globalSubtitles[0] : null;
-    let mergedNodes: any[] = [];
+    let mergedNodes: Line[] = [];
 
     if (globalSubtitle) {
       try {
@@ -131,17 +149,17 @@ export const useSubtitles = defineStore("subtitles", () => {
     for (const segment of segments) {
       const segmentSubtitles = getBySourceId(segment.id);
       if (segmentSubtitles.length > 0) {
-        // 移除该时段内的全局字幕
-        mergedNodes = mergedNodes.filter(
-          (node) => !(node.startSeconds >= segment.start && node.endSeconds <= segment.end),
-        );
-        // 添加片段字幕
+        const start = Math.round(segment.start * 1000) / 1000;
+        const end = Math.round(segment.end * 1000) / 1000;
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) continue;
         try {
           const nodes = parser.fromSrt(segmentSubtitles[0].content);
-          const filteredNodes = nodes.filter(
-            (node) => node.startSeconds >= segment.start && node.endSeconds <= segment.end,
-          );
-          mergedNodes.push(...filteredNodes);
+          // 片段字幕只覆盖本段，跨界的原字幕保留片段外的部分。
+          mergedNodes = mergedNodes.flatMap((node) => {
+            if (node.endSeconds <= start || node.startSeconds >= end) return [node];
+            return [...clipLine(node, 0, start), ...clipLine(node, end, Infinity)];
+          });
+          mergedNodes.push(...nodes.flatMap((node) => clipLine(node, start, end)));
         } catch (error) {
           console.error(`解析 segment ${segment.id} 的字幕失败:`, error);
         }
@@ -151,7 +169,7 @@ export const useSubtitles = defineStore("subtitles", () => {
     // 3. 按开始时间排序
     mergedNodes.sort((a, b) => a.startSeconds - b.startSeconds);
 
-    const allNodes = mergedNodes;
+    const allNodes = mergedNodes.map((node, index) => ({ ...node, id: String(index + 1) }));
 
     // 生成最终 SRT
     if (allNodes.length === 0) {

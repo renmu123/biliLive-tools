@@ -35,8 +35,12 @@ describe("BiliCheckQueue", () => {
       status: "pending",
     } as const;
     queue.list.push(oldItem);
+    const expired = vi.fn();
+    queue.once("update:1", expired);
     await queue.check();
     expect(queue.list).toHaveLength(0);
+    expect(expired).not.toHaveBeenCalled();
+    expect(queue.listenerCount("update:1")).toBe(0);
   });
 
   it("should update item status to completed if state is 0", async () => {
@@ -47,29 +51,52 @@ describe("BiliCheckQueue", () => {
     };
     // @ts-ignore
     vi.spyOn(biliApi, "getArchives").mockResolvedValue({ arc_audits: [media] });
-    queue.once("update", (aid, status, data) => {
-      expect(aid).toBe(1);
-      expect(status).toBe("completed");
-      expect(data).toEqual(media.Archive);
-    });
+    const onUpdate = vi.fn();
+    queue.once("update:1", onUpdate);
     await queue.check();
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith("completed", media.Archive);
   });
 
-  it("should update item status to error if state is negative and not -30 or -6", async () => {
+  it("同一轮查询中，拒审和通过的稿件分别收到自己的审核结果", async () => {
     queue.add({ aid: 1, uid: 123 });
-    const media = {
-      Archive: { aid: 1, state: -1, title: "测试", state_desc: "未通过" },
-      stat: { aid: 1 },
-    };
-    // @ts-ignore
-    vi.spyOn(biliApi, "getArchives").mockResolvedValue({ arc_audits: [media] });
+    queue.add({ aid: 2, uid: 123 });
+    const rejected = { aid: 1, state: -2, title: "A", state_desc: "未通过" };
+    const approved = { aid: 2, state: 0, title: "B", state_desc: "通过" };
+    vi.spyOn(biliApi, "getArchives").mockResolvedValue({
+      arc_audits: [{ Archive: approved }, { Archive: rejected }],
+    } as Awaited<ReturnType<typeof biliApi.getArchives>>);
+    const first = vi.fn();
+    const second = vi.fn();
+    queue.once("update:1", first);
+    queue.once("update:2", second);
 
-    queue.once("update", (aid, status, data) => {
-      expect(aid).toBe(1);
-      expect(status).toBe("error");
-      expect(data).toEqual(media.Archive);
-    });
     await queue.check();
+    expect(first).toHaveBeenCalledExactlyOnceWith("error", rejected);
+    expect(second).toHaveBeenCalledExactlyOnceWith("completed", approved);
+    expect(queue.eventNames()).toHaveLength(0);
+  });
+
+  it("查询期间追加分 P 时，旧结果不能触发当前稿件的回调", async () => {
+    const media = { aid: 1, state: 0, title: "A", state_desc: "通过" };
+    vi.spyOn(biliApi, "getArchives").mockResolvedValue({
+      arc_audits: [{ Archive: media }],
+    } as Awaited<ReturnType<typeof biliApi.getArchives>>);
+    const first = vi.fn();
+    const appended = vi.fn();
+    queue.add({ aid: 1, uid: 123 });
+    queue.once("update:1", first);
+    const checking = queue.check();
+    queue.add({ aid: 1, uid: 123 });
+    queue.once("update:1", appended);
+
+    await checking;
+    expect(first).not.toHaveBeenCalled();
+    expect(appended).not.toHaveBeenCalled();
+    expect(queue.list).toHaveLength(1);
+    await queue.check();
+    expect(first).toHaveBeenCalledExactlyOnceWith("completed", media);
+    expect(appended).toHaveBeenCalledExactlyOnceWith("completed", media);
+    expect(queue.eventNames()).toHaveLength(0);
   });
 
   it("should not update item status if state is -30 or -6", async () => {
@@ -124,12 +151,14 @@ describe("BiliCheckQueue", () => {
       // @ts-ignore
       .mockResolvedValue({ archive: { aid: 1, state: 0 } });
 
-    queue.once("update", (aid, status, data) => {
-      expect(aid).toBe(1);
-      expect(status).toBe("completed");
-    });
+    const onUpdate = vi.fn();
+    queue.once("update:1", onUpdate);
     await queue.check();
 
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith(
+      "completed",
+      expect.objectContaining({ aid: 1 }),
+    );
     expect(getArchivesSpy).toHaveBeenCalled();
     expect(getPlatformArchiveDetailSpy).toHaveBeenCalled();
   });
@@ -144,14 +173,18 @@ describe("BiliCheckQueue", () => {
     const getPlatformArchiveDetailSpy = vi
       .spyOn(biliApi, "getPlatformArchiveDetail")
       .mockRejectedValue(new Error("not found"));
-    const queneEmitSpy = vi.spyOn(queue, "emit");
+    const onUpdate = vi.fn();
+    queue.once("update:1", onUpdate);
+    queue.once("update:2", vi.fn());
 
     await queue.check();
 
     expect(getArchivesSpy).toHaveBeenCalled();
     expect(getPlatformArchiveDetailSpy).toHaveBeenCalled();
     expect(queue.list).toHaveLength(0);
-    expect(queneEmitSpy).not.toHaveBeenCalled();
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(queue.listenerCount("update:1")).toBe(0);
+    expect(queue.listenerCount("update:2")).toBe(1);
   });
 
   it("should call checkLoop at specified intervals", async () => {

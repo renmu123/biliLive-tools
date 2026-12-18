@@ -4,6 +4,7 @@
     <div class="upper-section">
       <!-- 左侧视频区域 -->
       <VideoPlayer
+        :key="playerKey"
         ref="videoPlayerRef"
         :video-path="files.videoPath"
         :heatmap-options="clientOptions"
@@ -180,17 +181,18 @@ const waveformAnalyzerDialogVisible = ref(false);
 const notice = useNotification();
 const isWeb = ref(window.isWeb);
 
-const files = ref<{
+const createEmptyFiles = (): {
   videoPath: string | null;
   danmuPath: string | null;
   originDanmuPath: string | null;
   originVideoPath: string | null;
-}>({
+} => ({
   videoPath: null,
   danmuPath: null,
   originDanmuPath: null,
   originVideoPath: null,
 });
+const files = ref(createEmptyFiles());
 
 const openSubWindow = async () => {
   if (isWeb.value) {
@@ -270,9 +272,11 @@ const confirm = useConfirm();
 
 // 初始化 composables
 const {
+  playerKey,
   videoInstance,
   videoRef: videoPlayerRef,
   loadVideo: loadVideoCore,
+  closeVideo,
   togglePlay,
   handleVideoReady,
 } = useVideoPlayer(isWeb);
@@ -291,20 +295,6 @@ const { waveformLoading, waveformVisible, initWaveform, destroyWaveform } =
 useChapter(videoInstance);
 
 provide("videoInstance", videoInstance);
-
-// 声明 videoRef 用于获取 VideoPlayer 组件实例
-const videoRef = ref<any>(null);
-
-// 同步 videoRef 到 videoPlayerRef
-watch(
-  videoRef,
-  (newVal) => {
-    if (newVal) {
-      videoPlayerRef.value = newVal.videoRef;
-    }
-  },
-  { immediate: true },
-);
 
 /**
  * 处理拖拽文件变化
@@ -374,6 +364,7 @@ const selectLoadFile = async (extensions: string[]) => {
  * 加载项目
  */
 const loadProject = async (filePath: string) => {
+  const project = files.value;
   let videoPath: string;
   let projectFile: string | undefined;
   if (filePath.endsWith(".llc")) {
@@ -399,6 +390,7 @@ const loadProject = async (filePath: string) => {
       projectFile = possibleProjectFile;
     }
   }
+  if (files.value !== project) return;
   loadVideo(videoPath);
   if (projectFile) {
     await loadProjectFile(projectFile);
@@ -421,6 +413,7 @@ const loadVideo = async (path: string) => {
   destroyWaveform();
 
   const videoUrl = await loadVideoCore(path);
+  if (!videoUrl) return;
   files.value.videoPath = videoUrl;
 
   autoLoadDanmuFile(path);
@@ -435,26 +428,15 @@ const closeAllResources = async () => {
   });
   if (!status) return;
 
-  // 清理视频
-  await loadVideo("");
-  videoPlayerRef.value?.clearFiles();
-
-  // 清理弹幕
-  files.value.danmuPath = null;
-  files.value.originDanmuPath = null;
-
-  // 清理项目状态
+  destroyWaveform();
+  closeVideo();
+  files.value = createEmptyFiles();
+  videoDuration.value = 0;
+  danmaList.value = [];
+  closeConvertDialog();
   resetProjectState();
-
-  // 清理切片数据
+  segmentStore.clearHistory();
   clearCuts();
-
-  // 重置时间戳
-  // @ts-ignore
-  if (videoInstance.value?.artplayerTimestamp) {
-    // @ts-ignore
-    videoInstance.value.artplayerTimestamp.setTimestamp(0);
-  }
 };
 
 const handleProjectMenuClick = async (key?: string | number) => {
@@ -484,6 +466,7 @@ const handleProjectMenuClick = async (key?: string | number) => {
  * 导入全局字幕
  */
 const importGlobalSubtitle = async () => {
+  const project = files.value;
   const selectedFiles = await showFileDialog({
     extensions: ["srt"],
   });
@@ -493,6 +476,7 @@ const importGlobalSubtitle = async () => {
   try {
     // 读取 SRT 文件内容
     const content = await commonApi.readDanma(filePath);
+    if (files.value !== project) return;
 
     // 设置全局字幕
     subtitleStore.setGlobal(content);
@@ -529,18 +513,21 @@ const updatePlayerSubtitles = () => {
  * @param videoPath 视频文件路径
  */
 const autoLoadDanmuFile = async (videoPath: string) => {
+  const project = files.value;
   const { dir, name } = window.path.parse(videoPath);
 
   // 优先查找 .ass 文件
   const assFilepath = window.path.join(dir, `${name}.ass`);
-  if (await commonApi.fileExists(assFilepath)) {
+  const hasAss = await commonApi.fileExists(assFilepath);
+  if (files.value !== project) return;
+  if (hasAss) {
     await loadDanmuFile(assFilepath);
     return;
   }
 
   // 其次查找 .xml 文件
   const xmlFilepath = window.path.join(dir, `${name}.xml`);
-  if (await commonApi.fileExists(xmlFilepath)) {
+  if ((await commonApi.fileExists(xmlFilepath)) && files.value === project) {
     await loadDanmuFile(xmlFilepath);
   }
 };
@@ -565,7 +552,9 @@ const handleCancelConvertDanmu = () => {
  * 确认并执行弹幕转换
  */
 const handleConfirmConvertDanmu = async (config: DanmuConfig) => {
-  const [output, original] = await confirmConvert(config);
+  const result = await confirmConvert(config);
+  if (!result) return;
+  const [output, original] = result;
   files.value.danmuPath = output;
   files.value.originDanmuPath = original;
   await generateDanmakuData(original);

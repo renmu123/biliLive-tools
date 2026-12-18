@@ -244,6 +244,12 @@ describe("RecorderManager", () => {
       recorder.emit("RecordStop", { recordHandle, reason });
     };
 
+    const emitThreeShortRecordings = (recorder: Recorder, liveId: string) => {
+      for (let i = 1; i <= 3; i++) {
+        emitRecording(recorder, `record-${i}`, liveId, 11_999);
+      }
+    };
+
     beforeEach(() => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-09-20T00:00:00.000Z"));
@@ -263,9 +269,9 @@ describe("RecorderManager", () => {
         sourcePriorities: [],
       });
 
-      emitRecording(recorder, "record-1", "live-1", 9_999);
-      emitRecording(recorder, "record-2", "live-1", 12_000);
-      emitRecording(recorder, "record-3", "live-1", 9_999);
+      emitThreeShortRecordings(recorder, "live-1");
+      emitRecording(recorder, "record-4", "live-1", 12_000);
+      emitRecording(recorder, "record-5", "live-1", 1_000);
 
       await manager.startRecord(recorder.id);
       expect(recorder.checkLiveStatusAndRecord).toHaveBeenLastCalledWith(
@@ -285,9 +291,9 @@ describe("RecorderManager", () => {
           sourcePriorities: [],
         });
 
-        emitRecording(recorder, "record-1", "live-1", 1_000);
-        emitRecording(recorder, "record-2", "live-1", 1_000, reason);
-        emitRecording(recorder, "record-3", "live-1", 1_000);
+        emitThreeShortRecordings(recorder, "live-1");
+        emitRecording(recorder, "record-4", "live-1", 1_000, reason);
+        emitRecording(recorder, "record-5", "live-1", 1_000);
 
         await manager.startRecord(recorder.id);
         expect(recorder.checkLiveStatusAndRecord).toHaveBeenLastCalledWith(
@@ -314,9 +320,9 @@ describe("RecorderManager", () => {
         sourcePriorities: [],
       });
 
-      emitRecording(recorder1, "record-1", "live-1", 1_000);
-      emitRecording(recorder1, "record-2", "live-2", 1_000);
-      emitRecording(recorder2, "record-3", "live-1", 1_000);
+      emitThreeShortRecordings(recorder1, "live-1");
+      emitRecording(recorder2, "record-4", "live-1", 1_000);
+      emitRecording(recorder1, "record-5", "live-2", 1_000);
 
       await manager.startRecord(recorder1.id);
       await manager.startRecord(recorder2.id);
@@ -328,7 +334,7 @@ describe("RecorderManager", () => {
       );
     });
 
-    it("成功启动备用流后消费提示，备用流再次短停时重新产生提示", async () => {
+    it("连续短录制 4 次后提示切流，启动备用流后消费提示，再次短停时重新提示", async () => {
       const recorder = manager.addRecorder({
         id: "consume-retry-hint",
         providerId: "test",
@@ -338,11 +344,21 @@ describe("RecorderManager", () => {
         sourcePriorities: [],
       });
 
-      emitRecording(recorder, "record-1", "live-1", 1_000);
-      emitRecording(recorder, "record-2", "live-1", 1_000);
+      const streamRetryHint = { liveId: "live-1", preferAlternativeStream: true };
+      emitThreeShortRecordings(recorder, "live-1");
+      await manager.startRecord(recorder.id);
+      expect(recorder.checkLiveStatusAndRecord).toHaveBeenLastCalledWith(
+        expect.objectContaining({ streamRetryHint: undefined }),
+      );
+
+      emitRecording(recorder, "record-4", "live-1", 1_000);
+      await manager.startRecord(recorder.id);
+      expect(recorder.checkLiveStatusAndRecord).toHaveBeenLastCalledWith(
+        expect.objectContaining({ streamRetryHint }),
+      );
 
       setLiveInfo(recorder, "live-1");
-      const alternativeHandle = createRecordHandle("record-3");
+      const alternativeHandle = createRecordHandle("record-5");
       recorder.emit("RecordStart", alternativeHandle);
       await manager.startRecord(recorder.id);
       expect(recorder.checkLiveStatusAndRecord).toHaveBeenLastCalledWith(
@@ -353,12 +369,7 @@ describe("RecorderManager", () => {
       recorder.emit("RecordStop", { recordHandle: alternativeHandle, reason: "finished" });
       await manager.startRecord(recorder.id);
       expect(recorder.checkLiveStatusAndRecord).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          streamRetryHint: {
-            liveId: "live-1",
-            preferAlternativeStream: true,
-          },
-        }),
+        expect.objectContaining({ streamRetryHint }),
       );
     });
   });

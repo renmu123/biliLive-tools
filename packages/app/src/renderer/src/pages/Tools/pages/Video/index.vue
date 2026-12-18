@@ -61,6 +61,7 @@
 
           <div class="help-content">
             <h3>下载</h3>
+            <p>B站视频和直播间支持直接粘贴 App 分享的 bili2233.cn 短链接。</p>
             <n-table :bordered="false" :single-line="false">
               <thead>
                 <tr>
@@ -240,6 +241,7 @@ const confirm = async (options: {
   override: boolean;
   onlyAudio: boolean;
   onlyDanmu: boolean;
+  subtitleLang?: string;
 }) => {
   const parts = data.value.parts.filter((item) => options.ids.includes(item.partId));
   const names = parts.map((item) => item.name);
@@ -281,6 +283,10 @@ const confirm = async (options: {
       resolution: options.resoltion,
       extra: part.extra,
       danmu: options.danmu,
+      // downloadSubtitle 会回退到第一条字幕，跳过没有目标语言的分 P。
+      subtitleLang: part.subtitles?.some((s) => s.value === options.subtitleLang)
+        ? options.subtitleLang
+        : undefined,
       override: options.override,
       onlyAudio: options.onlyAudio,
       onlyDanmu: options.onlyDanmu,

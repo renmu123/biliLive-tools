@@ -39,15 +39,17 @@ class FileRefManager {
    * 释放文件引用
    * 当引用计数归零且标记为需要删除时，自动删除文件
    * @param filePath 文件路径
+   * @param shouldDeleteOnZero 根据任务结果追加删除请求，不影响其他任务已有的请求
    * @returns Promise<void>
    */
-  async releaseRef(filePath: string): Promise<void> {
+  async releaseRef(filePath: string, shouldDeleteOnZero = false): Promise<void> {
     const ref = this.refs.get(filePath);
     if (!ref) {
       // log.warn(`尝试释放不存在的文件引用: ${filePath}`);
       return;
     }
 
+    ref.shouldDelete ||= shouldDeleteOnZero;
     ref.count--;
     log.debug(`文件 ${filePath} 引用计数减少: ${ref.count} (shouldDelete: ${ref.shouldDelete})`);
 

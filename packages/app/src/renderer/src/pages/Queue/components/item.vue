@@ -410,8 +410,8 @@ const editVideoPartName = async (taskId: string, item: Task) => {
     defaultValue: item?.extra?.title,
   });
   if (!partName) return;
-  taskApi.editVideoPartName(taskId, partName);
-  store.getQuenu();
+  await taskApi.editVideoPartName(taskId, partName);
+  await store.getQuenu();
 };
 
 // const queryVideoStatus = async (taskId: string) => {

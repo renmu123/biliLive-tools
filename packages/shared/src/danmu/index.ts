@@ -1,8 +1,8 @@
 import fs from "fs-extra";
-import readline from "node:readline";
 import { XMLParser } from "fast-xml-parser";
 
 import { parseMeta } from "../task/video.js";
+import { iterateFileLines } from "../utils/index.js";
 
 import type { Danmu, SC, Gift, Guard } from "@biliLive-tools/types";
 
@@ -17,15 +17,8 @@ const traversalObject = (obj: any, callback: (key: string, value: any) => any) =
 };
 
 async function processRawStream(inputFilePath: string) {
-  const readStream = fs.createReadStream(inputFilePath, { encoding: "utf8" });
-
-  const rl = readline.createInterface({
-    input: readStream,
-    crlfDelay: Infinity,
-  });
-
   let data = "";
-  for await (const line of rl) {
+  for await (const line of iterateFileLines(inputFilePath)) {
     const newLine = line.replace(/raw=".*?"/, "");
     data += newLine + "\n";
   }

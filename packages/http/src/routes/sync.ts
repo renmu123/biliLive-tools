@@ -200,7 +200,7 @@ router.post("/sync", async (ctx) => {
   const task = await addSyncTask({
     input: file,
     type: type as SyncType,
-    removeOrigin: options.removeOrigin,
+    removeOrigin: options?.removeOrigin ?? false,
     remotePath: targetPath,
     aliyunpanDriveType,
   });

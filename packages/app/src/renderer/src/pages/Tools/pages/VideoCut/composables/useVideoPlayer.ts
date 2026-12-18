@@ -3,23 +3,32 @@ import { commonApi } from "@renderer/apis";
 import type Artplayer from "artplayer";
 
 export function useVideoPlayer(isWeb: Ref<boolean>) {
+  const playerKey = ref(0);
   const videoInstance = ref<Artplayer | null>(null);
   const videoRef = ref<any>(null);
+
+  const closeVideo = () => {
+    // 卸载旧播放器以释放视频和流，不用空路径切换播放源。
+    playerKey.value++;
+    videoInstance.value = null;
+  };
 
   /**
    * 加载视频文件
    * @param path 视频文件路径
    */
   const loadVideo = async (path: string) => {
+    const key = playerKey.value;
+    let url = path;
+    let type = path.endsWith(".flv") ? "flv" : "";
     if (isWeb.value) {
-      const { videoId, type } = await commonApi.applyVideoId(path);
-      const videoUrl = await commonApi.getVideo(videoId);
-      await videoRef.value?.switchUrl(videoUrl, type as any);
-      return videoUrl;
-    } else {
-      await videoRef.value?.switchUrl(path, path.endsWith(".flv") ? "flv" : "");
-      return path;
+      const video = await commonApi.applyVideoId(path);
+      if (key !== playerKey.value) return null;
+      url = commonApi.getVideo(video.videoId);
+      type = video.type;
     }
+    await videoRef.value?.switchUrl(url, type);
+    return key === playerKey.value ? url : null;
   };
 
   /**
@@ -38,9 +47,11 @@ export function useVideoPlayer(isWeb: Ref<boolean>) {
   };
 
   return {
+    playerKey,
     videoInstance,
     videoRef,
     loadVideo,
+    closeVideo,
     togglePlay,
     handleVideoReady,
   };

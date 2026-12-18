@@ -1,8 +1,10 @@
 import path from "node:path";
 import fs from "fs-extra";
 import axios from "axios";
+import pLimit from "p-limit";
 
 import { Client, TvQrcodeLogin, WebQrcodeLogin, WebVideoUploader, utils } from "@renmu/bili-api";
+import { getRoomIdFromURL, resolveShortURL } from "@bililive-tools/bilibili-recorder/url.js";
 import { parseBiliCookie } from "../biliLogin.js";
 import M3U8Downloader from "@renmu/m3u8-downloader";
 import { appConfig } from "../config.js";
@@ -18,7 +20,15 @@ import {
   BilibiliLiveDownloadVideoTask,
 } from "./task.js";
 import log from "../utils/log.js";
-import { sleep, encrypt, decrypt, getTempPath, trashItem, uuid } from "../utils/index.js";
+import {
+  sleep,
+  encrypt,
+  decrypt,
+  getTempPath,
+  replaceExtName,
+  trashItem,
+  uuid,
+} from "../utils/index.js";
 import { sendNotify } from "../notify.js";
 import { getBinPath, pasrseMetadata } from "./video.js";
 import {
@@ -231,14 +241,42 @@ function login() {
   return web.login();
 }
 
-async function getArchiveDetail(bvid: string, uid?: number) {
+async function getArchiveDetail(videoId: string, uid?: number) {
   const client = await createClient(uid);
-  return client.video.detail({ bvid });
+  return client.video.detail(
+    /^av\d+$/.test(videoId) ? { aid: Number(videoId.slice(2)) } : { bvid: videoId },
+  );
 }
 
 async function getPlayUrl(bvid: string, cid: number, uid?: number) {
   const client = await createClient(uid);
   return client.video.playurl({ bvid, cid, fnval: 16 | 4048, fourk: 1 });
+}
+
+async function getVideoSubtitles(bvid: string, cids: number[], uid?: number) {
+  const client = await createClient(uid);
+  const subtitles = new Map<number, { label: string; value: string }[]>();
+  if (!client.auth.cookie) return subtitles;
+
+  const video = client.video;
+  const limit = pLimit(3);
+  await Promise.all(
+    cids.map((cid) =>
+      limit(async () => {
+        try {
+          const info = await video.playerInfo({ bvid, cid });
+          const tracks = info.subtitle?.subtitles ?? [];
+          subtitles.set(
+            cid,
+            tracks.map(({ lan, lan_doc }) => ({ label: lan_doc || lan, value: lan })),
+          );
+        } catch (error) {
+          log.warn(`获取字幕列表失败：${bvid} / ${cid}`, error);
+        }
+      }),
+    ),
+  );
+  return subtitles;
 }
 
 /**
@@ -279,6 +317,7 @@ async function download(
     override?: boolean;
     onlyAudio?: boolean;
     danmu?: "none" | "xml";
+    subtitleLang?: string;
     qn?: number;
   },
   uid?: number,
@@ -287,6 +326,7 @@ async function download(
     throw new Error(`${options.output}已存在`);
 
   const client = await createClient(uid);
+  if (options.subtitleLang && !client.auth.cookie) throw new Error("请先登录 B 站再下载字幕");
   const { ffmpegPath } = getBinPath();
   const tmpPath = getTempPath();
   const command = await client.video.dashDownload(
@@ -298,6 +338,19 @@ async function download(
     false,
   );
 
+  const { bvid, cid, output, subtitleLang } = options;
+  const downloadSubtitle = async () => {
+    if (!subtitleLang) return;
+    const srtPath = replaceExtName(output, ".srt");
+    if (!options.override && (await fs.pathExists(srtPath))) return;
+    await client.video.downloadSubtitle({ bvid, cid, lan: subtitleLang, output: srtPath });
+  };
+  const downloadDanmu = async () => {
+    if (!options.danmu || options.danmu === "none") return;
+    const data = await client.video.getAllDm({ bvid, cid });
+    await fs.writeFile(replaceExtName(output, ".xml"), await utils.protoBufToXml(data));
+  };
+
   const task = new BiliDownloadVideoTask(
     command,
     {
@@ -305,14 +358,11 @@ async function download(
     },
     {
       onEnd: async () => {
-        if (options.danmu !== "none") {
-          const data = await client.video.getAllDm({ bvid: options.bvid, cid: options.cid });
-          const xmlContent = await utils.protoBufToXml(data);
-          fs.writeFile(
-            path.join(path.dirname(options.output), `${path.parse(options.output).name}.xml`),
-            xmlContent,
-          );
-        }
+        const [subtitle, danmu] = await Promise.allSettled([downloadSubtitle(), downloadDanmu()]);
+        const errors: string[] = [];
+        if (subtitle.status === "rejected") errors.push(`字幕下载失败：${subtitle.reason}`);
+        if (danmu.status === "rejected") errors.push(`弹幕下载失败：${danmu.reason}`);
+        if (errors.length) throw new Error(`视频已保存，${errors.join("，")}`);
       },
     },
   );
@@ -564,8 +614,10 @@ async function biliMediaAction(
           message: options.comment,
           plat: 1,
         });
-        await sleep(5000);
-        await client.reply.top({ oid: options.aid, type: 1, action: 1, rpid: res.rpid });
+        if (options.top) {
+          await sleep(5000);
+          await client.reply.top({ oid: options.aid, type: 1, action: 1, rpid: res.rpid });
+        }
       } catch (error) {
         log.error("评论失败", error);
       }
@@ -799,6 +851,11 @@ export async function preFormatOptions(
   return { options: resultOptions, videos };
 }
 
+// 排队期间可以取消或追加分 P，审核通过后只清理最初选择且实际提交的文件。
+function getSubmittedFiles(videos: { path: string }[], submittedPaths: ReadonlySet<string>) {
+  return videos.map((video) => video.path).filter((file) => submittedPaths.has(file));
+}
+
 /**
  * 上传稿件
  */
@@ -830,7 +887,7 @@ async function addMedia(
       mediaOptions: formattedOptions,
     },
     {
-      onEnd: async (data: { aid: number; bvid: string }) => {
+      onEnd: async (data, submittedPaths) => {
         try {
           // 合集相关功能
           if (formattedOptions.seasonId) {
@@ -871,7 +928,7 @@ async function addMedia(
             uid: uid,
           });
 
-          commentQueue.once("update", (_, status, media) => {
+          commentQueue.once(`update:${data.aid}`, (status, media) => {
             biliMediaAction(
               status,
               {
@@ -880,7 +937,7 @@ async function addMedia(
                 notification: !!appConfig.get("notification")?.task?.mediaStatusCheck?.length,
                 removeOriginAfterUploadCheck:
                   extraOptions?.afterUploadDeletAction === "deleteAfterCheck",
-                files: videos.map((video) => video.path),
+                files: getSubmittedFiles(videos, submittedPaths),
                 uid: uid,
                 aid: data.aid,
               },
@@ -966,7 +1023,7 @@ export async function editMedia(
       sortParams: extraOptions?.sortParams,
     },
     {
-      onEnd: async () => {
+      onEnd: async (_data, submittedPaths) => {
         // 审核检查
         if (
           extraOptions?.forceCheck ||
@@ -975,8 +1032,7 @@ export async function editMedia(
         ) {
           const commentQueue = container.resolve("commentQueue");
           commentQueue.add({ aid: aid, uid });
-          commentQueue.once("update", (_, status, media) => {
-            console.log("审核结果", status, media);
+          commentQueue.once(`update:${aid}`, (status, media) => {
             biliMediaAction(
               status,
               {
@@ -985,7 +1041,7 @@ export async function editMedia(
                 notification: !!appConfig.get("notification")?.task?.mediaStatusCheck?.length,
                 removeOriginAfterUploadCheck:
                   extraOptions?.afterUploadDeletAction === "deleteAfterCheck",
-                files: videos.map((video) => video.path),
+                files: getSubmittedFiles(videos, submittedPaths),
                 uid: uid,
                 aid: aid,
               },
@@ -1082,6 +1138,7 @@ async function editVideoPartName(taskId: string, partName: string) {
     throw new Error("任务已结束");
   }
   task.command.title = partName;
+  task.extra = { ...task.extra, title: partName };
   task.name = `上传视频：${partName}(${path.parse(task.command.filePath).base})`;
 }
 
@@ -1555,6 +1612,8 @@ export async function getStaffRemaining(uid: number) {
 }
 
 export const biliApi = {
+  resolveShortURL,
+  getRoomIdFromURL,
   getArchives,
   checkTag,
   searchTopic,
@@ -1592,6 +1651,7 @@ export const biliApi = {
   editVideoPartName,
   queryVideoStatus,
   getPlayUrl,
+  getVideoSubtitles,
   readUser,
   writeUser,
 };
