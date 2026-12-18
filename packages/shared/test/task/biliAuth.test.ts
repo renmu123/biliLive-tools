@@ -12,13 +12,13 @@ vi.mock("../../src/db/index.js", async (importOriginal) => ({
   statisticsService: { query: vi.fn(), addOrUpdate: vi.fn(), delete: vi.fn() },
 }));
 
-const webUser = (): BiliUser => ({
+const webUser = (days = 1): BiliUser => ({
   ...parseWebLogin({
     DedeUserID: "123",
     SESSDATA: "session",
     bili_jct: "csrf",
   }),
-  expires: Date.now() + 86400000,
+  expires: Date.now() + days * 86400000,
 });
 const tvData = () => ({
   mid: 456,
@@ -93,8 +93,8 @@ describe("Web / TV 账号授权兼容", () => {
     expect(webRefresh).not.toHaveBeenCalled();
   });
 
-  it("Web 账号通过 web 接口刷新授权并保存新凭证", async () => {
-    await biliApi.writeUser({ ...webUser(), refreshToken: "old-refresh" });
+  it("Web 账号剩余 120 天时仍可手动刷新授权并保存新凭证", async () => {
+    await biliApi.writeUser({ ...webUser(120), refreshToken: "old-refresh" });
     const refresh = vi.spyOn(WebQrcodeLogin.prototype, "refresh").mockResolvedValue({
       DedeUserID: "123",
       SESSDATA: "new-session",
@@ -122,7 +122,24 @@ describe("Web / TV 账号授权兼容", () => {
     expect(statisticsService.delete).toHaveBeenCalledWith("bili_ticket_123");
   });
 
-  it("自动检查按 checkRefresh 结果刷新 Web 账号", async () => {
+  it.each([
+    { label: "剩余 120 天", days: 120 },
+    { label: "恰好剩余 10 天", days: 10 },
+    { label: "有效期未知", days: null },
+  ])("Web 账号$label时跳过自动检查和刷新", async ({ days }) => {
+    const user = days === null ? { ...webUser(), expires: 0 } : webUser(days);
+    await biliApi.writeUser({ ...user, refreshToken: "old-refresh" });
+    const checkRefresh = vi.spyOn(WebQrcodeLogin.prototype, "checkRefresh").mockResolvedValue(true);
+    const refresh = vi.spyOn(WebQrcodeLogin.prototype, "refresh").mockRejectedValue(new Error());
+
+    checkBiliAccountLoop();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(checkRefresh).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("Web 账号剩余不足 10 天时按 checkRefresh 结果自动刷新", async () => {
     await biliApi.writeUser({ ...webUser(), refreshToken: "old-refresh" });
     const checkRefresh = vi.spyOn(WebQrcodeLogin.prototype, "checkRefresh").mockResolvedValue(true);
     const refresh = vi.spyOn(WebQrcodeLogin.prototype, "refresh").mockResolvedValue({
@@ -143,7 +160,7 @@ describe("Web / TV 账号授权兼容", () => {
   it("自动检查在无需刷新时不调用 web 刷新接口", async () => {
     await biliApi.writeUser({ ...webUser(), refreshToken: "old-refresh" });
     vi.spyOn(WebQrcodeLogin.prototype, "checkRefresh").mockResolvedValue(false);
-    const refresh = vi.spyOn(WebQrcodeLogin.prototype, "refresh");
+    const refresh = vi.spyOn(WebQrcodeLogin.prototype, "refresh").mockRejectedValue(new Error());
 
     checkBiliAccountLoop();
     await vi.advanceTimersByTimeAsync(0);

@@ -1465,6 +1465,8 @@ const updateWebAuth = async (uid: number) => {
  * 检查 Web 授权是否需要刷新，需要时刷新
  */
 const checkWebAuth = async (user: BiliUser) => {
+  // const client = new WebQrcodeLogin();
+  // if (!(await client.checkRefresh(toWebCredential(user)))) return;
   await updateWebAuth(user.mid);
 };
 
@@ -1495,8 +1497,7 @@ export const checkBiliAccountLoop = () => {
     userList.forEach((user) => {
       const isWeb = user.platform === "Web";
       if (!user.refreshToken || (!isWeb && !user.accessToken)) return;
-      if (!isWeb && (!user.expires || user.expires - Date.now() >= 10 * 24 * 60 * 60 * 1000))
-        return;
+      if (!user.expires || user.expires - Date.now() >= 10 * 24 * 60 * 60 * 1000) return;
 
       const tasks = taskQueue.list();
       const runningBiliTask = tasks
