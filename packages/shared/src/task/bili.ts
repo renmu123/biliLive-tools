@@ -41,6 +41,7 @@ import {
 
 import type { BiliupConfig, BiliUser, AppConfig as AppConfigType } from "@biliLive-tools/types";
 import type { MediaOptions, DescV2 } from "@renmu/bili-api/dist/types/index.js";
+import type { WebCredential } from "@renmu/bili-api";
 import type { Item as MediaItem } from "./BiliCheckQueue.js";
 
 type ClientInstance = InstanceType<typeof Client>;
@@ -1362,13 +1363,13 @@ export const importUserCookie = async (uid: number, value: string) => {
 };
 
 /**
- * 更新授权
+ * 更新 TV 授权
  */
-const updateAuth = async (uid: number) => {
+const updateTvAuth = async (uid: number) => {
   const user = readUser(uid);
   if (!user) throw new Error("用户不存在");
-  if (user.platform === "Web" || !user.accessToken || !user.refreshToken) {
-    throw new Error("Web 登录账号请重新扫码更新授权");
+  if (!user.accessToken || !user.refreshToken) {
+    throw new Error("TV 登录账号缺少 token，请重新扫码更新授权");
   }
   const client = new TvQrcodeLogin();
   let data: any = await client.refresh(user.accessToken, user.refreshToken);
@@ -1392,6 +1393,69 @@ const updateAuth = async (uid: number) => {
   await writeUser(newUser);
 };
 
+const toWebCredential = (user: BiliUser): WebCredential => ({
+  SESSDATA: user.cookie.SESSDATA,
+  bili_jct: user.cookie.bili_jct,
+  DedeUserID: user.cookie.DedeUserID,
+  refresh_token: user.refreshToken!,
+  buvid3: user.cookie.buvid3,
+  buvid4: user.cookie.buvid4,
+});
+
+/**
+ * 更新 Web 授权，刷新后旧的 refresh_token 会失效
+ */
+const updateWebAuth = async (uid: number) => {
+  const user = readUser(uid);
+  if (!user) throw new Error("用户不存在");
+  if (!user.refreshToken) {
+    throw new Error("Web 登录账号缺少 refresh_token，请重新扫码更新授权");
+  }
+  const client = new WebQrcodeLogin();
+  const data = await client.refresh(toWebCredential(user));
+  if (!data.SESSDATA || !data.bili_jct || !data.DedeUserID) {
+    throw new Error("更新授权未返回完整 Cookie，请重新扫码");
+  }
+  if (Number(data.DedeUserID) !== uid) {
+    throw new Error("更新授权返回的账号与当前账号不一致");
+  }
+
+  const { expires, refresh_token, ...cookie } = data;
+  const expiresInSeconds = Number(expires);
+  await writeUser({
+    ...user,
+    rawAuth: JSON.stringify(data),
+    cookie: cookie as BiliUser["cookie"],
+    expires:
+      Number.isFinite(expiresInSeconds) && expiresInSeconds > 0 ? expiresInSeconds * 1000 : 0,
+    refreshToken: refresh_token,
+    platform: "Web",
+  });
+
+  // 授权已变更，旧的 bili_ticket 缓存不再可用
+  try {
+    statisticsService.delete(`bili_ticket_${uid}`);
+  } catch (error) {
+    log.warn("删除 bili_ticket 缓存失败", error);
+  }
+};
+
+/**
+ * 检查 Web 授权是否需要刷新，需要时刷新
+ */
+const checkWebAuth = async (user: BiliUser) => {
+  await updateWebAuth(user.mid);
+};
+
+/**
+ * 更新授权，Web 与 TV 账号使用各自的刷新接口
+ */
+const updateAuth = async (uid: number) => {
+  const user = readUser(uid);
+  if (!user) throw new Error("用户不存在");
+  return user.platform === "Web" ? updateWebAuth(uid) : updateTvAuth(uid);
+};
+
 // 获取cookie
 export const getCookie = (uid: number) => {
   const user = readUser(uid);
@@ -1406,22 +1470,24 @@ export const checkBiliAccountLoop = () => {
   try {
     if (!canAutoCheck) return;
     const userList = readUserList();
-    // 如果有效期小于10天更新授权
+    // 账号有效期小于10天时更新授权
     userList.forEach((user) => {
-      if (user.platform === "Web" || !user.accessToken || !user.refreshToken) return;
-      if (!user.expires) return;
-      if (user.expires - Date.now() < 10 * 24 * 60 * 60 * 1000) {
-        const tasks = taskQueue.list();
-        const runningBiliTask = tasks
-          .filter((item) => ["bili", "biliUpload"].includes(item.type))
-          .filter((item) => item.status === "running");
-        if (runningBiliTask.length) {
-          log.warn("正在上传视频，无法更新授权，请稍后再试");
-          interval = 60 * 60 * 1000; // 1小时后再检查
-          return;
-        }
-        void updateAuth(user.mid).catch(() => log.warn(`B站账号 ${user.mid} 更新授权失败`));
+      const isWeb = user.platform === "Web";
+      if (!user.refreshToken || (!isWeb && !user.accessToken)) return;
+      if (!isWeb && (!user.expires || user.expires - Date.now() >= 10 * 24 * 60 * 60 * 1000))
+        return;
+
+      const tasks = taskQueue.list();
+      const runningBiliTask = tasks
+        .filter((item) => ["bili", "biliUpload"].includes(item.type))
+        .filter((item) => item.status === "running");
+      if (runningBiliTask.length) {
+        log.warn("正在上传视频，无法更新授权，请稍后再试");
+        interval = 60 * 60 * 1000; // 1小时后再检查
+        return;
       }
+      const update = isWeb ? checkWebAuth(user) : updateTvAuth(user.mid);
+      void update.catch(() => log.warn(`B站账号 ${user.mid} 更新授权失败`));
     });
   } catch (e) {
     console.log("检查授权失败", e);
@@ -1573,6 +1639,8 @@ export const biliApi = {
   addWebUser,
   importUserCookie,
   updateAuth,
+  updateWebAuth,
+  updateTvAuth,
   getCookie,
   getBuvidConf,
   getRoomInfo,
