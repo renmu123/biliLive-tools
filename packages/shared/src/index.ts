@@ -1,7 +1,7 @@
 import dns from "node:dns";
 import fs from "fs-extra";
 import { createContainer, asValue, asClass } from "awilix";
-import { default as checkDiskSpace } from "check-disk-space";
+import { checkDiskSpace } from "check-disk-space";
 
 export * from "./presets/index.js";
 import { taskQueue, TaskQueue } from "./task/task.js";
@@ -110,7 +110,6 @@ const checkDiskSpaceLoop = async () => {
           config?.webhook?.recoderFolder &&
           (await fs.pathExists(config?.webhook?.recoderFolder))
         ) {
-          // @ts-ignore
           const diskInfo = await checkDiskSpace(config?.webhook?.recoderFolder);
           if (diskInfo.free < threshold * 1024 * 1024 * 1024) {
             console.warn("录播姬磁盘空间不足，请及时处理");
@@ -129,7 +128,6 @@ const checkDiskSpaceLoop = async () => {
       }
       if (config?.notification?.task?.diskSpaceCheck?.values?.includes("bililiveTools")) {
         if (config?.recorder?.savePath && (await fs.pathExists(config?.recorder?.savePath))) {
-          // @ts-ignore
           const diskInfo = await checkDiskSpace(config?.recorder?.savePath);
           if (diskInfo.free < threshold * 1024 * 1024 * 1024) {
             console.warn("biliLiveTools录制磁盘空间不足，请及时处理");

@@ -52,7 +52,7 @@
     "atomically": "^2.1.1",
     "awilix": "^11.0.4",
     "better-sqlite3": "catalog:",
-    "check-disk-space": "^3.4.0",
+    "check-disk-space": "^4.0.0",
     "chinese-conv": "^4.0.0",
     "dayjs": "^1.11.18",
     "douyu-api": "^0.2.1",

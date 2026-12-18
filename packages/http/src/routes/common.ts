@@ -1,7 +1,7 @@
 import { exec } from "node:child_process";
 import path from "node:path";
 import fs from "fs-extra";
-import { default as checkDiskSpace } from "check-disk-space";
+import { checkDiskSpace } from "check-disk-space";
 
 import Router from "@koa/router";
 import semver from "semver";
@@ -655,7 +655,6 @@ router.get("/diskSpace", async (ctx) => {
       return;
     }
 
-    // @ts-ignore
     const diskInfo = await checkDiskSpace(recoderFolder);
     const totalGB = diskInfo.size / (1024 * 1024 * 1024);
     const freeGB = diskInfo.free / (1024 * 1024 * 1024);
