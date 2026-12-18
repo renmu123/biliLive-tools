@@ -39,6 +39,9 @@ export type VideoAPI = {
     Args: {};
     Resp: ReturnType<(typeof videoSub)["list"]>;
   };
+  SubStatus: {
+    Resp: ReturnType<(typeof videoSub)["getStatus"]>;
+  };
   SubAdd: {
     Args: Parameters<(typeof videoSub)["add"]>[0];
     Resp: number;

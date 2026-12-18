@@ -28,8 +28,18 @@ const listSub = async () => {
   return res.data;
 };
 
+const getSubStatus = async (): Promise<VideoAPI["SubStatus"]["Resp"]> => {
+  const res = await request.get(`/video/sub/status`);
+  return res.data;
+};
+
 const checkSub = async (id: number) => {
   const res = await request.post(`/video/sub/check`, { id });
+  return res.data;
+};
+
+const checkAllSubs = async (): Promise<{ started: boolean }> => {
+  const res = await request.post(`/video/sub/checkAll`);
   return res.data;
 };
 
@@ -39,5 +49,7 @@ export default {
   removeSub,
   updateSub,
   listSub,
+  getSubStatus,
   checkSub,
+  checkAllSubs,
 };

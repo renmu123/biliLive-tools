@@ -3,9 +3,11 @@ import BaseModel from "./baseModel.js";
 
 import type { Database } from "better-sqlite3";
 
+export const videoSubPlatform = z.enum(["douyu", "huya", "bilibili_series", "bilibili_season"]);
+
 const BaseVideoSub = z.object({
   name: z.string(),
-  platform: z.enum(["douyu", "huya"]),
+  platform: videoSubPlatform,
   subId: z.string(),
   options: z.string(),
   enable: z.union([z.literal(0), z.literal(1)]).default(1),
@@ -25,6 +27,8 @@ interface Options {
   danma: boolean;
   sendWebhook: boolean;
   quality: string;
+  /** B 站字幕语言代码，auto 优先中文，未设置时不下载。 */
+  subtitleLang?: string;
 }
 
 export interface VideoSubItem extends Omit<VideoSub, "options" | "enable"> {
@@ -57,7 +61,7 @@ export default class VideoSubModel extends BaseModel<VideoSub> {
         id INTEGER PRIMARY KEY AUTOINCREMENT,           -- 自增主键
         name TEXT NOT NULL,                             -- 名称
         subId TEXT NOT NULL,                            -- 主要id，用于查询订阅
-        platform TEXT NOT NULL,                         -- 平台，douyu，huya
+        platform TEXT NOT NULL,                         -- 订阅平台
         enable INTEGER DEFAULT 1,                       -- 是否启用
         lastRunTime INTEGER DEFAULT 0,                  -- 上次运行时间
         roomId TEXT NOT NULL,                           -- 房间id

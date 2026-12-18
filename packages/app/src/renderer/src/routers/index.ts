@@ -85,7 +85,15 @@ const router = createRouter({
           name: "BiliDownload",
           component: () => import("../pages/Tools/pages/Video/index.vue"),
           meta: {
-            title: "视频下载",
+            title: "录播下载",
+          },
+        },
+        {
+          path: "/videoSubscribe",
+          name: "VideoSubscribe",
+          component: () => import("../pages/Tools/pages/Video/Subscribe.vue"),
+          meta: {
+            title: "录播订阅",
           },
         },
         {
