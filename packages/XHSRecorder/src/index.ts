@@ -18,7 +18,7 @@ import type {
   RecordHandle,
 } from "@bililive-tools/manager";
 
-function getRoomId({ liveInfo, uid }: Recorder): string {
+function getRoomId({ uid }: Recorder): string {
   // uid 保存为「房间号-小红书号」，自动监听发现的新场次可能已更换房间号。
   const roomId = String(uid ?? "").split("-")[0];
   if (!/^\d+$/.test(roomId)) {

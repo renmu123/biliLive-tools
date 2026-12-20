@@ -1,16 +1,18 @@
 // @vitest-environment node
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commonApi, recordHistoryApi } from "../src/renderer/src/apis";
+import { commonApi, recordHistoryApi } from "@renderer/apis";
 import {
   prepareSessionMergeFiles,
   type MergeSession,
 } from "../src/renderer/src/pages/streamerDetail/sessionMerge";
 
-vi.mock("../src/renderer/src/apis", () => ({
+vi.mock("@renderer/apis", () => ({
   commonApi: { fileExists: vi.fn() },
   recordHistoryApi: { getFileInfo: vi.fn() },
 }));
+vi.mock("@renderer/utils", () => vi.importActual("../src/renderer/src/utils"));
+vi.mock("../src/renderer/src/utils/security", () => ({ verifyBiliKey: vi.fn() }));
 
 const clip = (id: number, start = id * 1000): MergeSession["clips"][number] => ({
   id,
@@ -78,11 +80,15 @@ describe("场次合并文件准备", () => {
     expect(commonApi.fileExists).not.toHaveBeenCalled();
   });
 
-  it("拒绝仍在录制的片段", async () => {
-    await expect(
-      prepareSessionMergeFiles([{ ...clip(1), record_end_time: undefined }, clip(2)], false),
-    ).rejects.toThrow("尚未结束录制");
-    expect(recordHistoryApi.getFileInfo).not.toHaveBeenCalled();
+  it("未记录结束时间的片段在视频可读取时也参与合并", async () => {
+    const files = await prepareSessionMergeFiles(
+      [{ ...clip(1), record_end_time: undefined }, clip(2)],
+      false,
+    );
+    expect(files.map((file) => file.videoPath)).toEqual([
+      "C:\\recordings\\1.mp4",
+      "C:\\recordings\\2.mp4",
+    ]);
   });
 
   it("重复文件只合并一次，去重后只有一个视频时不提交", async () => {

@@ -43,11 +43,11 @@ describe("小红书观看直播", () => {
     (uid) => verifyPlayback(createRecorder(uid)),
   );
 
-  it("自动监听发现新场次后使用当前房间号", async () => {
-    const recorder = createRecorder("123456-red123");
+  it("缓存的 liveId 与配置不一致时，观看直播仍使用 uid 中的房间号", async () => {
+    const recorder = createRecorder(`${roomId}-red123`);
     recorder.liveInfo = {
       living: true,
-      liveId: roomId,
+      liveId: "123456",
       title: "直播中",
       owner: "主播",
       avatar: "",
