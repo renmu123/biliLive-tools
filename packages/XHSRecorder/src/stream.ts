@@ -73,8 +73,8 @@ export async function getStream(
     format: opts.formatPriorities ?? ["flv", "hls"],
   });
 
-  let expectSource = info[0] ?? null;
-  if (!expectSource.streams.length) {
+  const [expectSource] = info;
+  if (!expectSource?.streams.length) {
     throw new Error("没有可用的流");
   }
   let stream = expectSource.streams.find((s) => s.format === "flv");

@@ -18,6 +18,15 @@ import type {
   RecordHandle,
 } from "@bililive-tools/manager";
 
+function getRoomId({ liveInfo, uid }: Recorder): string {
+  // uid 保存为「房间号-小红书号」，自动监听发现的新场次可能已更换房间号。
+  const roomId = String(uid ?? "").split("-")[0];
+  if (!/^\d+$/.test(roomId)) {
+    throw new Error("小红书直播间 ID 无效");
+  }
+  return roomId;
+}
+
 function createRecorder(opts: RecorderCreateOpts): Recorder {
   // 内部实现时，应该只有 proxy 包裹的那一层会使用这个 recorder 标识符，不应该有直接通过
   // 此标志来操作这个对象的地方，不然会跳过 proxy 的拦截。
@@ -47,8 +56,7 @@ function createRecorder(opts: RecorderCreateOpts): Recorder {
     },
 
     async getLiveInfo() {
-      let [roomId, _] = String(this.uid).split("-");
-      const info = await getInfo(roomId);
+      const info = await getInfo(getRoomId(this));
       return {
         channelId: this.channelId,
         ...info,
@@ -56,7 +64,7 @@ function createRecorder(opts: RecorderCreateOpts): Recorder {
     },
     async getStream() {
       const res = await getStream({
-        channelId: String(this.uid),
+        channelId: getRoomId(this),
         quality: this.quality,
         streamPriorities: this.streamPriorities,
         sourcePriorities: this.sourcePriorities,
