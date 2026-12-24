@@ -61,7 +61,7 @@
                 </tr>
                 <tr>
                   <td>B站录播回放</td>
-                  <td>https://live.bilibili.com/32736947</td>
+                  <td>https://live.bilibili.com/1727071052</td>
                 </tr>
                 <tr>
                   <td>斗鱼录播</td>
