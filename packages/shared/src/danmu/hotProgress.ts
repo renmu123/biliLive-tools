@@ -2,17 +2,9 @@ import fs from "fs-extra";
 import path from "node:path";
 import { compile } from "ass-compiler";
 import { parseXmlFile } from "./index.js";
-import { createCanvas } from "@napi-rs/canvas";
-import { countByIntervalInSeconds } from "../utils/index.js";
+import { createCanvas, Path2D } from "@napi-rs/canvas";
 
 import type { HotProgressOptions } from "@biliLive-tools/types";
-
-type WithRequired<T, K extends keyof T> = T & { [P in K]-?: T[P] };
-type ChartPoint = {
-  x: number;
-  y: number;
-  color: string;
-};
 
 export const genTimeData = async (input: string): Promise<number[]> => {
   const ext = path.extname(input);
@@ -31,100 +23,55 @@ export const genTimeData = async (input: string): Promise<number[]> => {
   }
 };
 
-export const generateDanmakuData = async (
-  input: string,
-  options: {
-    interval: number;
-    duration: number;
-    color: string;
-  },
-) => {
-  const data = await genTimeData(input);
-  let fData = data.filter((time) => time < options.duration).sort((a, b) => a - b);
-  const countData = countByIntervalInSeconds(fData, options.interval, options.duration);
-  return countData.map((item) => ({
-    time: item.start,
-    value: item.count,
-    color: options.color,
-  }));
-};
-
-// 生成高能弹幕图片
+// 上下两层共用一条路径，分别表示未播放和已播放的颜色，保留抗锯齿边缘的透明度。
 export const generateDanmakuImage = async (
   input: string,
-  output: string,
-  iOptions: WithRequired<HotProgressOptions, "duration">,
+  {
+    width,
+    duration,
+    height = 60,
+    interval = 30,
+    color = "#f9f5f3",
+    fillColor = "#333333",
+  }: HotProgressOptions & { width: number; duration: number },
 ) => {
-  const defaultOptins = {
-    interval: 30,
-    height: 60,
-    width: 1920,
-    color: "#f9f5f3",
-    fillColor: "#333333",
-  };
-  const options = Object.assign(defaultOptins, iOptions);
-
-  const data = await generateDanmakuData(input, options);
-  await fs.ensureDir(output);
-  const canvas = createCanvas(options.width, options.height);
-  const ctx = canvas.getContext("2d");
-  const points = createChartPoints(data, options.width, options.height);
-
-  for (let i = 0; i < data.length; i++) {
-    data[i].color = options.fillColor;
-    points[i].color = options.fillColor;
-    ctx.clearRect(0, 0, options.width, options.height);
-    drawSmoothCurve(ctx, points);
-    const outputPath = path.join(output, `${String(i).padStart(4, "0")}.png`);
-    const png = await canvas.encode("png");
-    await fs.promises.writeFile(outputPath, png);
+  if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    throw new Error("高能进度条宽高必须为正整数");
   }
-  return data;
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(interval) || interval <= 0) {
+    throw new Error("视频时长和高能进度条采样间隔必须为正数");
+  }
+
+  // 按时间直接分桶，无需排序。采样点比像素还密时，按列合并。
+  const step = Math.max(interval, duration / width);
+  const counts = new Uint32Array(Math.ceil(duration / step));
+  let peak = 0;
+  for (const time of await genTimeData(input)) {
+    if (time >= 0 && time < duration) {
+      const index = Math.floor(time / step);
+      peak = Math.max(peak, ++counts[index]);
+    }
+  }
+
+  const canvas = createCanvas(width, height * 2);
+  if (peak > 0) {
+    const ctx = canvas.getContext("2d");
+    const curve = new Path2D();
+    // 预留半个像素，避免峰顶、基线和上下两层之间的笔画被裁剪。
+    const y = (i: number) => height - 0.5 - (counts[i] / peak) * (height - 1);
+    const dx = (step / duration) * width;
+    curve.moveTo(0, y(0));
+    for (let i = 0; i < counts.length - 1; i++) {
+      curve.quadraticCurveTo(i * dx, y(i), (i + 0.5) * dx, (y(i) + y(i + 1)) / 2);
+    }
+    curve.lineTo((counts.length - 1) * dx, y(counts.length - 1));
+    curve.lineTo(width, y(counts.length - 1));
+
+    ctx.strokeStyle = color;
+    ctx.stroke(curve);
+    ctx.translate(0, height);
+    ctx.strokeStyle = fillColor;
+    ctx.stroke(curve);
+  }
+  return canvas.encode("png");
 };
-
-// 绘制平滑曲线
-function drawSmoothCurve(ctx, points: ChartPoint[]) {
-  const len = points.length;
-  if (len < 2) return;
-
-  let lastX = points[0].x;
-  let lastY = points[0].y;
-  for (let i = 1; i < len - 1; i++) {
-    ctx.beginPath();
-    ctx.moveTo(lastX, lastY);
-
-    ctx.strokeStyle = points[i].color;
-    const xc = (points[i].x + points[i + 1].x) / 2;
-    const yc = (points[i].y + points[i + 1].y) / 2;
-
-    ctx.quadraticCurveTo(points[i].x, points[i].y, xc, yc);
-    lastX = xc;
-    lastY = yc;
-    ctx.stroke();
-  }
-}
-
-// 计算平滑折线图坐标。所有帧共用坐标，避免重复创建大量临时对象。
-function createChartPoints(data, width: number, height: number): ChartPoint[] {
-  const length = data.length;
-  const maxValue = Math.max(...data.map((item) => item.value));
-  const xRation = width / (length - 1);
-  const yRatio = height / maxValue;
-
-  const points: ChartPoint[] = [];
-
-  // 计算数据点的坐标
-  for (let i = 0; i < data.length; i++) {
-    const item = data[i];
-
-    const x = i * xRation;
-    const y = height - item.value * yRatio;
-    points.push({
-      x: x,
-      y: y,
-      color: item.color ?? "#333333",
-    });
-  }
-
-  return points;
-}

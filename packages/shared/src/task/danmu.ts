@@ -1,6 +1,6 @@
 import { join, parse } from "node:path";
 import fs from "fs-extra";
-import { isNumber, cloneDeep } from "lodash-es";
+import { cloneDeep } from "lodash-es";
 
 import {
   pathExists,
@@ -15,12 +15,11 @@ import log from "../utils/log.js";
 import { DanmakuFactory } from "../danmu/danmakuFactory.js";
 import { generateDanmakuImage } from "../danmu/hotProgress.js";
 import { DanmuTask, taskQueue } from "./task.js";
-import { convertImage2Video, readVideoMeta, getBinPath, parseMeta } from "./video.js";
+import { readVideoMeta, getBinPath, parseMeta } from "./video.js";
 import { parseXmlFile } from "../danmu/index.js";
 import { XMLBuilder } from "fast-xml-parser";
 
 import type { DanmuConfig, DanmaOptions, HotProgressOptions } from "@biliLive-tools/types";
-type WithRequired<T, K extends keyof T> = T & { [P in K]-?: T[P] };
 type XmlDanmuItemType = "danmu" | "sc" | "guard" | "gift";
 type XmlItem = Record<string, any>;
 type XmlFilterFunction = (type: XmlDanmuItemType, danmu: XmlItem, logger: typeof log) => boolean;
@@ -386,49 +385,25 @@ export const isEmptyDanmu = async (filepath: string) => {
   return true;
 };
 
-/**
- * 生成高能进度条，输出文件在临时文件夹
- */
+/** 压制时从一张透明 PNG 生成动态高能进度条。 */
 export const genHotProgress = async (input: string, options: HotProgressOptions) => {
-  const output = join(getTempPath(), `${uuid()}.mp4`);
-  return _genHotProgress(input, output, options);
-};
-
-/**
- * 生成高能进度条
- */
-export const _genHotProgress = async (
-  input: string,
-  output: string,
-  options: HotProgressOptions,
-) => {
-  log.debug("generateDanmakuImage config", options);
+  let { width, duration } = options;
   if (options.videoPath) {
-    const videoMeta = await readVideoMeta(options.videoPath);
-    const videoStream = videoMeta.streams.find((stream) => stream.codec_type === "video");
-    const { width } = videoStream || {};
-    options.width = width;
-    options.duration = videoMeta.format.duration;
+    const meta = await readVideoMeta(options.videoPath);
+    width = meta.streams.find((stream) => stream.codec_type === "video")?.width;
+    duration = meta.format.duration;
   }
-  if (!options.duration || !isNumber(options.duration)) {
-    throw new Error(`can not read duration in genHotProgress`);
-  }
-  if (!options.width) {
-    throw new Error("can not read width in genHotProgress");
+  if (!width || !duration) {
+    throw new Error("无法读取高能进度条所需的视频宽度或时长");
   }
 
-  const imageDir = join(getTempPath(), uuid());
-  const data = await generateDanmakuImage(
-    input,
-    imageDir,
-    options as WithRequired<HotProgressOptions, "duration">,
-  );
-  log.debug("generateDanmakuImage done", `${data.length} images generated`);
-
-  return convertImage2Video(imageDir, output, {
-    removeOrigin: true,
-    interval: options.interval,
-  });
+  const interval = options.interval ?? 30;
+  const png = await generateDanmakuImage(input, { ...options, width, duration, interval });
+  const filePath = join(getTempPath(), `${uuid()}.png`);
+  await fs.writeFile(filePath, png);
+  // 长视频按采样间隔更新，短视频按百分比推进。避免重复生成同一像素或同一秒内的帧。
+  const steps = Math.min(width, Math.ceil(duration), Math.max(100, Math.ceil(duration / interval)));
+  return { filePath, duration, steps };
 };
 
 // 定义XML弹幕数据的接口

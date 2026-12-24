@@ -113,6 +113,74 @@ describe("burn", () => {
       expect(utils.trashItem).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["before", 1280, 720, 1280],
+      ["before", -2, 720, 1280],
+      ["before", 1920, 720, 1280],
+      ["after", 1280, 720, 1920],
+    ] as const)(
+      "高能进度条跟随画面宽度 %s %i×%i",
+      async (scaleMethod, resolutionWidth, resolutionHeight, width) => {
+        const gen = vi.spyOn(danmu, "genHotProgress").mockResolvedValue({
+          filePath: "progress.png",
+          duration: 60,
+          steps: 60,
+        });
+        const task = await burn({ ...files, subtitleFilePath: "input.ass" }, "output.mp4", {
+          ...options,
+          hasHotProgress: true,
+          ffmpegOptions: {
+            ...options.ffmpegOptions,
+            resetResolution: true,
+            scaleMethod,
+            resolutionWidth,
+            resolutionHeight,
+            forceOriginalAspectRatio: "decrease",
+          },
+        });
+        expect(gen).toHaveBeenCalledWith(
+          "input.ass",
+          expect.objectContaining({ width, duration: 60 }),
+        );
+        expect(taskQueue.addTask).toHaveBeenCalledExactlyOnceWith(task, false);
+        const args = task.command!._getArguments().join(" ");
+        expect(args).toContain("-framerate 60 -i progress.png");
+        expect(args).toContain("xfade=transition=wiperight");
+        expect(args).not.toContain("colorkey");
+        task.command!.emit("end");
+        await setImmediate();
+        expect(utils.deleteFile).toHaveBeenCalledExactlyOnceWith("progress.png");
+      },
+    );
+
+    it.each(["目标文件已存在", "压制失败", "取消排队", "移除排队任务"])(
+      "%s 时清理进度条并保留源文件",
+      async (reason) => {
+        vi.spyOn(danmu, "genHotProgress").mockResolvedValue({
+          filePath: "progress.png",
+          duration: 60,
+          steps: 60,
+        });
+        const pending = burn(files, "output.mp4", {
+          ...options,
+          hasHotProgress: true,
+          override: reason !== "目标文件已存在",
+        });
+        if (reason === "目标文件已存在") {
+          await expect(pending).rejects.toThrow("文件已存在");
+        } else {
+          const task = await pending;
+          if (reason === "取消排队") task.kill();
+          else if (reason === "移除排队任务")
+            task.emit("task-removed-queue", { taskId: task.taskId });
+          else task.command!.emit("error", new Error("FFmpeg error"));
+        }
+        await setImmediate();
+        expect(utils.deleteFile).toHaveBeenCalledExactlyOnceWith("progress.png");
+        expect(utils.trashItem).not.toHaveBeenCalled();
+      },
+    );
+
     it.each(["压制失败", "取消排队"])("%s 时保留源文件", async (reason) => {
       const task = await burn(files, "output.mp4", options);
       if (reason === "压制失败") task.command!.emit("error", new Error("FFmpeg error"));

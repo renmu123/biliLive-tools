@@ -282,6 +282,7 @@ export class FFmpegTask extends AbstractTask {
       this.status = "canceled";
       this.endTime = Date.now();
       this.releaseCommand();
+      this.emitter.emit("task-cancel", { taskId: this.taskId, autoStart: false });
       return true;
     }
     if (isWin32) {

@@ -182,44 +182,6 @@ export async function analyzeResolutionChanges(filePath: string): Promise<Resolu
   });
 }
 
-export const convertImage2Video = async (
-  inputDir: string,
-  output: string,
-  options: {
-    removeOrigin: boolean;
-    interval?: number;
-  },
-) => {
-  await setFfmpegPath();
-  const command = ffmpeg(join(inputDir, "%4d.png"))
-    .inputOption("-r", `1/${options.interval || 30}`)
-    .output(output);
-  const task = new FFmpegTask(
-    command,
-    {
-      output,
-      name: `高能进度条: ${output}`,
-    },
-    {
-      onProgress(progress) {
-        if (progress.percent) {
-          progress.percentage = progress.percent;
-        }
-        return progress;
-      },
-      onEnd: async () => {
-        if (options.removeOrigin && (await pathExists(inputDir))) {
-          log.info("convertImage2Video, remove origin file", inputDir);
-          fs.rm(inputDir, { recursive: true, force: true });
-        }
-      },
-    },
-  );
-
-  taskQueue.addTask(task, true);
-  return task;
-};
-
 /**
  * 判断是否需要缩放以及缩放方式
  */
@@ -245,7 +207,7 @@ export class ComplexFilter {
     filter: string;
     options?: string;
     inputs?: string | string[];
-    outputs?: string;
+    outputs?: string | string[];
   }[] = [];
   private streamIndex: number = 0;
   private latestOutputStream: string;
@@ -382,6 +344,27 @@ export class ComplexFilter {
 
   addOverlayFilter(inputs: string[]) {
     return this.addFilter("overlay", "W-w-0:H-h-0", inputs);
+  }
+
+  addHotProgressFilter(video: string, { duration, steps }: HotProgressOverlay) {
+    // 只解码一次 PNG。先转为带透明通道的全分辨率平面格式，避免裁剪奇数高度时串色。
+    const top = this.getNextStream();
+    const bottom = this.getNextStream();
+    this.filters.push({
+      filter: "format=gbrap,loop=loop=-1:size=1,split",
+      inputs: ["1:v"],
+      outputs: [top, bottom],
+    });
+    const unplayed = this.addFilter("crop", "iw:ih/2:0:0", [top]);
+    const played = this.addFilter("crop", "iw:ih/2:0:ih/2", [bottom]);
+    // 输入帧率为 steps，在一秒内完成擦除，再将时间戳展开到实际视频时长。
+    const progress = this.addFilter(
+      "xfade",
+      `transition=wiperight:duration=1,settb=AVTB,setpts=N*${duration}/${steps}/TB`,
+      [unplayed, played],
+    );
+    // 进度层循环播放，以主视频结束时间为准。
+    return this.addFilter("overlay", "0:H-h:shortest=1:eval=init", [video, progress]);
   }
 
   addFpsFilter(fps: number) {
@@ -754,22 +737,21 @@ export async function parseMeta(files: { videoFilePath?: string; danmaFilePath?:
   return data;
 }
 
-/**
- * 生成弹幕压制相关的ffmpeg命令
- * @param {object} files 文件相关
- * @param {string} files.videoFilePath 视频文件路径
- * @param {string} files.assFilePath 弹幕文件路径
- * @param {string} files.outputPath 输出文件路径
- * @param {object} ffmpegOptions ffmpeg参数
- */
+type HotProgressOverlay = Awaited<ReturnType<typeof genHotProgress>>;
+
+interface MergeFiles {
+  videoFilePath: string;
+  assFilePath: string | undefined;
+  outputPath: string;
+  subtitlePath?: string;
+  hotProgress?: HotProgressOverlay;
+  /** 兼容直接传入的旧版黑底进度条视频。 */
+  hotProgressFilePath?: string;
+}
+
+/** 生成弹幕压制相关的 ffmpeg 命令 */
 export const genMergeAssMp4Command = async (
-  files: {
-    videoFilePath: string;
-    assFilePath: string | undefined;
-    outputPath: string;
-    hotProgressFilePath: string | undefined;
-    subtitlePath?: string;
-  },
+  files: MergeFiles,
   ffmpegOptions: FfmpegOptions = {
     encoder: "libx264",
     audioCodec: "copy",
@@ -837,12 +819,12 @@ export const genMergeAssMp4Command = async (
 
     // 弹幕文件
     if (assFile) {
-      if (files.hotProgressFilePath) {
-        const subtitleStream = complexFilter.addSubtitleFilter(assFile);
+      const subtitleStream = complexFilter.addSubtitleFilter(assFile);
+      if (files.hotProgress) {
+        complexFilter.addHotProgressFilter(subtitleStream, files.hotProgress);
+      } else if (files.hotProgressFilePath) {
         const colorkeyStream = complexFilter.addColorkeyFilter(["1"]);
         complexFilter.addOverlayFilter([subtitleStream, colorkeyStream]);
-      } else {
-        complexFilter.addSubtitleFilter(assFile);
       }
     }
     // 字幕文件
@@ -908,12 +890,6 @@ export const genMergeAssMp4Command = async (
     await addDefaultComplexFilter(true);
   }
 
-  // 输入参数
-  if (assFile) {
-    if (files.hotProgressFilePath) {
-      command.input(files.hotProgressFilePath);
-    }
-  }
   // 切片
   if (ffmpegOptions.ss) {
     command.inputOptions(`-ss ${ffmpegOptions.ss}`);
@@ -957,6 +933,15 @@ export const genMergeAssMp4Command = async (
     command.inputOptions("-filter_hw_device amf");
   }
 
+  // 所有主视频输入参数（尤其是 -ss 和 -to）都应放在进度条输入之前。
+  if (assFile && files.hotProgress) {
+    command
+      .input(files.hotProgress.filePath)
+      .inputOptions("-framerate", String(files.hotProgress.steps));
+  } else if (assFile && files.hotProgressFilePath) {
+    command.input(files.hotProgressFilePath);
+  }
+
   // 构建最后的输出内容
   if (complexFilter.getFilters().length) {
     command.complexFilter(complexFilter.getFilters(), complexFilter.getLatestOutputStream());
@@ -981,7 +966,8 @@ export const genMergeAssMp4Command = async (
  * @param {string} files.videoFilePath 视频文件路径
  * @param {string} files.assFilePath 弹幕文件路径
  * @param {string} files.outputPath 输出文件路径
- * @param {string} files.hotProgressFilePath 高能进度条文件路径
+ * @param {object} files.hotProgress 高能进度条图片和时间信息
+ * @param {string} files.hotProgressFilePath 旧版高能进度条视频路径
  * @param {string} files.subtitlePath 字幕文件路径
  * @param {string} files.sourceXmlPath 用于生成临时 ASS 的原始弹幕 XML 路径
  * @param {object} options
@@ -990,14 +976,7 @@ export const genMergeAssMp4Command = async (
  * @param {object} ffmpegOptions ffmpeg参数
  */
 export const mergeAssMp4 = async (
-  files: {
-    videoFilePath: string;
-    assFilePath: string | undefined;
-    sourceXmlPath?: string;
-    outputPath: string;
-    hotProgressFilePath: string | undefined;
-    subtitlePath?: string;
-  },
+  files: MergeFiles & { sourceXmlPath?: string },
   options: {
     removeOrigin: boolean;
     startTimestamp?: number;
@@ -1037,6 +1016,7 @@ export const mergeAssMp4 = async (
   }
 
   const assFile = files.assFilePath;
+  const progressPath = files.hotProgress?.filePath ?? files.hotProgressFilePath;
   const startTimestamp = options.startTimestamp || 0;
   log.debug("genMergeAssMp4Command start", startTimestamp);
   const command = await genMergeAssMp4Command(files, ffmpegOptions, {
@@ -1066,6 +1046,7 @@ export const mergeAssMp4 = async (
         return progress;
       },
       onEnd: async () => {
+        if (progressPath) await deleteFile(progressPath);
         // XML 转换出的 ASS 仅供本次压制使用，清理时不受移除源文件开关影响。
         if (files.sourceXmlPath && assFile) {
           await deleteFile(assFile);
@@ -1077,23 +1058,22 @@ export const mergeAssMp4 = async (
             await trashItem(sourceDanmu);
           }
         }
-        if (files.hotProgressFilePath) {
-          log.info("mergrAssMp4, remove hot progress origin file", assFile);
-          await fs.unlink(files.hotProgressFilePath);
-        }
         if (files.subtitlePath && options.removeSubtitle) {
           log.info("mergrAssMp4, remove subtitle origin file", files.subtitlePath);
           await fs.unlink(files.subtitlePath);
         }
       },
       onError: async () => {
-        if (files.hotProgressFilePath) {
-          log.info("mergrAssMp4, remove hot progress origin file", assFile);
-          await fs.unlink(files.hotProgressFilePath);
-        }
+        if (progressPath) await deleteFile(progressPath);
       },
     },
   );
+  if (progressPath) {
+    task.emitter.once("task-cancel", () => deleteFile(progressPath));
+    task.emitter.once("task-removed-queue", () => {
+      if (task.status === "pending") void deleteFile(progressPath);
+    });
+  }
   log.debug("mergeAssMp4 start task", task.taskId);
   taskQueue.addTask(task, options.autoRun ?? false);
 
@@ -1389,6 +1369,24 @@ export const promiseTask = async (task: AbstractTask) => {
   });
 };
 
+// 先缩放后渲染时，进度条要与缩放后的画面等宽（包括自动宽度和等比缩放）。
+function getHotProgressWidth(
+  width: number | undefined,
+  height: number | undefined,
+  options: FfmpegOptions,
+) {
+  const { resolutionWidth: w, resolutionHeight: h } = options;
+  if (selectScaleMethod(options) !== "before" || !w || !h || !width || !height) return width;
+  if (h < 0) return w > 0 ? w : width;
+  const scaled = (width * h) / height;
+  if (w < 0) return Math.round(scaled / -w) * -w;
+  if (options.pkOptimize || options.forceOriginalAspectRatio === "decrease") {
+    return Math.min(w, Math.round(scaled));
+  }
+  if (options.forceOriginalAspectRatio === "increase") return Math.max(w, Math.round(scaled));
+  return w;
+}
+
 /**
  * 烧录字幕到视频
  */
@@ -1418,7 +1416,6 @@ export const burn = async (
   const { videoFilePath, subtitleFilePath } = files;
   let assFilePath: string | undefined = options.ignoreDanmu ? undefined : subtitleFilePath;
   let sourceXmlPath: string | undefined;
-  let hotProgressInput: string | undefined = undefined;
   let startTimestamp = 0;
   let timestampFont: string | undefined = undefined;
 
@@ -1471,18 +1468,6 @@ export const burn = async (
       timestampFont = options.danmaOptions.fontname;
     }
   }
-  // 高能进度条转换
-  if (hasHotProgress && !options.ignoreDanmu) {
-    const hotProgressOptions = options.hotProgressOptions;
-    const task = await genHotProgress(subtitleFilePath, {
-      ...hotProgressOptions,
-      width,
-      duration,
-    });
-    await promiseTask(task);
-    hotProgressInput = task.output;
-  }
-
   // 烧录
   let outputFile = output;
   if (!path.isAbsolute(output)) {
@@ -1492,26 +1477,37 @@ export const burn = async (
     });
     outputFile = path.join(savePath, output);
   }
-  log.debug("burn function call", outputFile);
-  const task = await mergeAssMp4(
-    {
-      videoFilePath,
-      assFilePath,
-      sourceXmlPath,
-      outputPath: outputFile,
-      hotProgressFilePath: hotProgressInput,
-    },
-    {
-      removeOrigin: removeOrigin,
-      override: override,
-      startTimestamp,
-      timestampFont,
-      limitTime: options.limitTime,
-    },
-    options.ffmpegOptions,
-  );
+  let hotProgress: HotProgressOverlay | undefined;
+  if (hasHotProgress && !options.ignoreDanmu) {
+    hotProgress = await genHotProgress(subtitleFilePath, {
+      ...options.hotProgressOptions,
+      width: getHotProgressWidth(width, height, options.ffmpegOptions),
+      duration,
+    });
+  }
 
-  return task;
+  try {
+    return await mergeAssMp4(
+      {
+        videoFilePath,
+        assFilePath,
+        sourceXmlPath,
+        outputPath: outputFile,
+        hotProgress,
+      },
+      {
+        removeOrigin,
+        override,
+        startTimestamp,
+        timestampFont,
+        limitTime: options.limitTime,
+      },
+      options.ffmpegOptions,
+    );
+  } catch (error) {
+    if (hotProgress) await deleteFile(hotProgress.filePath);
+    throw error;
+  }
 };
 
 /**
