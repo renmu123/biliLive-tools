@@ -13,6 +13,7 @@
 - 支持斗鱼、虎牙、B站、抖音、小红书、TikTok多平台直播录制，支持FFmpeg、mesio、录播姬多种录制引擎，支持弹幕录制及更多高级选项
 - 支持录播姬、blrec、DDTV、onelivrec等多个平台的webhook自动化处理
 - 支持录制文件自动压制弹幕、B站上传、同步至网盘
+- 支持按分 P [编辑 B 站视频章节](./docs/features/bilibili-chapters.md)，可导入和导出 TXT
 - 支持任意录制平台基于文件监听的自动化支持
 - 支持基于Danmakufactory的现代化XML文件转ASS的GUI
 - 支持利用弹幕及高能点进行视频粗剪

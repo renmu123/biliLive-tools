@@ -304,6 +304,10 @@ const menuOptions = computed<MenuOption[]>(() => {
         ),
     },
     {
+      key: "Chapters",
+      label: () => h(RouterLink, { to: { name: "Chapters" } }, { default: () => "B站章节" }),
+    },
+    {
       key: "DanmakuFactory",
       label: () =>
         h(

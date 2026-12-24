@@ -1,4 +1,5 @@
 ﻿import Router from "@koa/router";
+import { getChapters, saveChapters } from "@biliLive-tools/shared/task/chapters.js";
 import { omit } from "lodash-es";
 
 import { biliApi, validateBiliupConfig } from "@biliLive-tools/shared/task/bili.js";
@@ -92,6 +93,26 @@ router.get("/season/:aid", async (ctx) => {
   const { aid } = ctx.params;
   const data = await biliApi.getSessionId(Number(aid), uid);
   ctx.body = data;
+});
+
+router.get("/chapters", async (ctx) => {
+  const { uid, aid, cid } = ctx.request.query;
+  ctx.body = await getChapters({
+    uid: Number(uid),
+    aid: Number(aid),
+    cid: cid === undefined ? undefined : Number(cid),
+  });
+});
+
+router.post("/chapters", async (ctx) => {
+  const { uid, aid, cid, text, revision } = ctx.request.body as {
+    uid: number;
+    aid: number;
+    cid: number;
+    text: string;
+    revision: string;
+  };
+  ctx.body = await saveChapters({ uid, aid, cid }, text, revision);
 });
 
 router.get("/platformArchiveDetail", async (ctx) => {

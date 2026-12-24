@@ -108,7 +108,7 @@ async function sendNotifyWithThrottle(
 /**
  * 生成client
  */
-async function createClient(uid?: number) {
+export async function createClient(uid?: number) {
   const client = new Client();
 
   const mid = uid || appConfig.get("uid");

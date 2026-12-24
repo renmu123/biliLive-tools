@@ -1,5 +1,6 @@
 import request from "./request";
 
+import type { ChapterPage, ChapterSaveResult } from "@biliLive-tools/shared/utils/chapters.js";
 import type { BiliupConfig, PartTitleFormatOptions } from "@biliLive-tools/types";
 import type { BiliApi } from "../../../types";
 
@@ -202,6 +203,14 @@ export const formatWebhookDesc = async (
 };
 
 const bili = {
+  async getChapters(uid: number, aid: number, cid?: number) {
+    return (await request.get<ChapterPage>("/bili/chapters", { params: { uid, aid, cid } })).data;
+  },
+  async saveChapters(uid: number, page: ChapterPage, text: string) {
+    const { aid, cid, revision } = page;
+    const body = { uid, aid, cid, text, revision };
+    return (await request.post<ChapterSaveResult>("/bili/chapters", body)).data;
+  },
   validUploadParams,
   getArchives,
   getReserveList,

@@ -11,7 +11,7 @@
       }"
     >
       <div>
-        <p>续传只会增加分p，不会对稿件进行编辑</p>
+        <p>{{ hint ?? "续传只会增加分p，不会对稿件进行编辑" }}</p>
         <div class="haeder" style="display: flex; gap: 10px; align-items: center">
           <div class="search">
             <n-input
@@ -57,6 +57,7 @@ import { useBreakpoints } from "@renderer/hooks";
 
 const { appConfig } = storeToRefs(useAppConfig());
 
+defineProps<{ hint?: string }>();
 const showModal = defineModel<boolean>("visible", { required: true, default: false });
 const aid = defineModel<string>({ required: false });
 const emits = defineEmits<{

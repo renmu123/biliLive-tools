@@ -41,6 +41,12 @@ const router = createRouter({
           },
         },
         {
+          path: "/chapters",
+          name: "Chapters",
+          component: () => import("../pages/Tools/pages/Chapters/index.vue"),
+          meta: { title: "B站章节" },
+        },
+        {
           path: "/upload",
           name: "Upload",
           component: () => import("../pages/Tools/pages/FileUpload/index.vue"),
