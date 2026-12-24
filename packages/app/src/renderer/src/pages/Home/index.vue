@@ -159,6 +159,7 @@ import DanmuFactorySetting from "@renderer/components/DanmuFactorySetting.vue";
 import BiliSetting from "@renderer/components/BiliSetting.vue";
 import ffmpegSetting from "./components/ffmpegSetting.vue";
 import PreviewModal from "./components/previewModal.vue";
+import { shouldWarnDanmuResolution } from "./danmuResolution";
 import { useConfirm, useBili } from "@renderer/hooks";
 import { useDanmuPreset, useUserInfoStore, useAppConfig } from "@renderer/stores";
 import { danmuPresetApi, taskApi, commonApi } from "@renderer/apis";
@@ -256,12 +257,7 @@ const preHandle = async (files: File[], clientOptions: ClientOptions, danmuConfi
     const videoStream = videoMeta?.streams?.find((stream) => stream.codec_type === "video");
     const { width, height } = videoStream || {};
 
-    if (
-      width &&
-      !danmuConfig.resolutionResponsive &&
-      danmuConfig.resolution[0] !== width &&
-      danmuConfig.resolution[1] !== height
-    ) {
+    if (shouldWarnDanmuResolution(danmuConfig, width, height)) {
       const [status] = await confirm.warning({
         content: `目标视频分辨率为${width}*${height}，与设置的弹幕分辨率不一致，是否继续？`,
         showCheckbox: true,
