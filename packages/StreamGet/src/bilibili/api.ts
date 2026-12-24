@@ -13,8 +13,19 @@ function assert(condition: unknown, message: string): asserts condition {
   }
 }
 
+function getLiveApi<T>(http: HttpClient, url: string, cookie?: string) {
+  return http.get<T>(url, {
+    headers: {
+      Referer: "https://live.bilibili.com/",
+      Origin: "https://live.bilibili.com",
+      ...http.defaultOptions?.headers,
+      ...(cookie !== undefined ? { Cookie: cookie } : {}),
+    },
+  });
+}
+
 export async function getRoomInit(http: HttpClient, roomIdOrShortId: number | string) {
-  const data = await http.get<
+  const data = await getLiveApi<
     BilibiliResp<{
       room_id: number;
       short_id: number;
@@ -24,7 +35,7 @@ export async function getRoomInit(http: HttpClient, roomIdOrShortId: number | st
       encrypted: boolean;
       is_sp: 0 | 1;
     }>
-  >(`https://api.live.bilibili.com/room/v1/Room/room_init?id=${roomIdOrShortId}`);
+  >(http, `https://api.live.bilibili.com/room/v1/Room/room_init?id=${roomIdOrShortId}`);
 
   assert(data.code === 0, `Unexpected resp, code ${data.code}, msg ${data.message}`);
 
@@ -32,7 +43,7 @@ export async function getRoomInit(http: HttpClient, roomIdOrShortId: number | st
 }
 
 export async function getRoomInfo(http: HttpClient, roomIdOrShortId: number) {
-  const data = await http.get<
+  const data = await getLiveApi<
     BilibiliResp<{
       room_id: number;
       short_id: number;
@@ -47,7 +58,7 @@ export async function getRoomInfo(http: HttpClient, roomIdOrShortId: number) {
       live_time: string; // YYYY-MM-DD HH:mm:ss
       pk_status: number;
     }>
-  >(`https://api.live.bilibili.com/room/v1/Room/get_info?id=${roomIdOrShortId}`);
+  >(http, `https://api.live.bilibili.com/room/v1/Room/get_info?id=${roomIdOrShortId}`);
 
   assert(data.code === 0, `Unexpected resp, code ${data.code}, msg ${data.message}`);
 
@@ -55,7 +66,7 @@ export async function getRoomInfo(http: HttpClient, roomIdOrShortId: number) {
 }
 
 export async function getMasterInfo(http: HttpClient, userId: number) {
-  const data = await http.get<
+  const data = await getLiveApi<
     BilibiliResp<{
       info: {
         uname: string;
@@ -67,7 +78,7 @@ export async function getMasterInfo(http: HttpClient, userId: number) {
       follower_num: number;
       medal_name: string;
     }>
-  >(`http://api.live.bilibili.com/live_user/v1/Master/info?uid=${userId}`);
+  >(http, `http://api.live.bilibili.com/live_user/v1/Master/info?uid=${userId}`);
 
   assert(data.code === 0, `Unexpected resp, code ${data.code}, msg ${data.message}`);
 
@@ -79,7 +90,7 @@ export async function getRoomBaseInfo<RoomId extends number>(http: HttpClient, r
   url.searchParams.set("room_ids", String(roomId));
   url.searchParams.set("req_biz", "web_room_componet");
 
-  const response = await http.get<
+  const response = await getLiveApi<
     BilibiliResp<{
       by_uids: {};
       by_room_ids: Record<
@@ -98,7 +109,7 @@ export async function getRoomBaseInfo<RoomId extends number>(http: HttpClient, r
         }
       >;
     }>
-  >(url.toString());
+  >(http, url.toString());
 
   assert(response.code === 0, `Unexpected resp, code ${response.code}, msg ${response.message}`);
 
@@ -120,7 +131,7 @@ export async function getPlayURL(
   if (opts.quality) url.searchParams.set("quality", String(opts.quality));
   if (opts.qn) url.searchParams.set("qn", opts.qn);
 
-  const data = await http.get<
+  const data = await getLiveApi<
     BilibiliResp<{
       current_quality: number;
       accept_quality: string[];
@@ -134,7 +145,7 @@ export async function getPlayURL(
         p2p_type: number;
       }[];
     }>
-  >(url.toString());
+  >(http, url.toString());
 
   assert(data.code === 0, `Unexpected resp, code ${data.code}, msg ${data.message}`);
 
@@ -158,7 +169,7 @@ export async function getRoomPlayInfo(
   url.searchParams.set("format", "0,1,2");
   url.searchParams.set("only_audio", opts.onlyAudio ? "1" : "0");
 
-  const response = await http.get<
+  const response = await getLiveApi<
     BilibiliResp<{
       uid: number;
       room_id: number;
@@ -173,11 +184,7 @@ export async function getRoomPlayInfo(
         };
       };
     }>
-  >(url.toString(), {
-    headers: {
-      Cookie: opts.cookie || "",
-    },
-  });
+  >(http, url.toString(), opts.cookie);
 
   assert(response.code === 0, `Unexpected resp, code ${response.code}, msg ${response.message}`);
 

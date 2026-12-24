@@ -10,6 +10,8 @@ const requester = axios.create({
   // 但会导致请求报错 "Client network socket disconnected before secure TLS connection was established"。
   proxy: false,
   headers: {
+    Referer: "https://live.bilibili.com/",
+    Origin: "https://live.bilibili.com",
     "User-Agent":
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36",
   },

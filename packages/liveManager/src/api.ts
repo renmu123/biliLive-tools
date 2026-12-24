@@ -6,6 +6,10 @@ const requester = axios.create({
   // axios 会自动读取环境变量中的 http_proxy 和 https_proxy 并应用，
   // 但会导致请求报错 "Client network socket disconnected before secure TLS connection was established"。
   proxy: false,
+  headers: {
+    Referer: "https://live.bilibili.com/",
+    Origin: "https://live.bilibili.com",
+  },
 });
 
 interface BilibiliResp<T = unknown> {

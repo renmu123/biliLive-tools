@@ -45,6 +45,7 @@
 - 设置：修复“AI模型”删除时取消仍会删除的bug
 - 设置：修复某些场景下Webhook配置的bug
 - 录制：修复直播播放器无法观看小红书直播的bug
+- 录制：修复B站检查412错误 [#660](https://github.com/renmu123/biliLive-tools/issues/660)
 
 # 4.3.0(2026.12.9)
 

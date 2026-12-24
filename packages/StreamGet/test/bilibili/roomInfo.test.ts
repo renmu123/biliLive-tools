@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HttpClient } from "../../src/http.js";
 import { BilibiliParser } from "../../src/bilibili/parser.js";
 
-describe("BilibiliParser.getRoomInfo", () => {
+describe("BilibiliParser", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -13,7 +13,11 @@ describe("BilibiliParser.getRoomInfo", () => {
     { live_status: 2, encrypted: false, living: false },
     { live_status: 1, encrypted: true, living: false },
   ])("解析房间详情：%j", async ({ live_status, encrypted, living }) => {
-    const get = vi.spyOn(HttpClient.prototype, "get").mockImplementation(async (url) => {
+    const get = vi.spyOn(HttpClient.prototype, "get").mockImplementation(async (url, opts) => {
+      expect(opts?.headers).toMatchObject({
+        Referer: "https://live.bilibili.com/",
+        Origin: "https://live.bilibili.com",
+      });
       const { pathname, searchParams } = new URL(url);
       if (pathname.endsWith("/room_init")) {
         expect(searchParams.get("id")).toBe("14");
@@ -54,5 +58,22 @@ describe("BilibiliParser.getRoomInfo", () => {
       area: "",
     });
     expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it("取流时保留直播站点请求头、自定义请求头和 Cookie", async () => {
+    const get = vi.spyOn(HttpClient.prototype, "get").mockResolvedValue({
+      code: 0,
+      data: { playurl_info: { playurl: { stream: [] } } },
+    });
+    const parser = new BilibiliParser({ headers: { "User-Agent": "test" } });
+
+    await parser.getStreams("14", { cookie: "SESSDATA=test" });
+
+    expect(get.mock.calls[0][1]?.headers).toMatchObject({
+      Referer: "https://live.bilibili.com/",
+      Origin: "https://live.bilibili.com",
+      "User-Agent": "test",
+      Cookie: "SESSDATA=test",
+    });
   });
 });
