@@ -238,6 +238,25 @@ describe.concurrent("通用ffmpeg参数生成", () => {
 });
 
 describe.concurrent("genMergeAssMp4Command", () => {
+  it("转义弹幕和字幕路径中的特殊字符，保留滤镜连接和字幕样式", async () => {
+    const command = await genMergeAssMp4Command(
+      {
+        videoFilePath: "video.mp4",
+        assFilePath: String.raw`C:\录播 [live]\it's;1.ass`,
+        subtitlePath: "/字幕/a,b[2].srt",
+        outputPath: "output.mp4",
+        hotProgressFilePath: undefined,
+      },
+      { encoder: "libx264", audioCodec: "copy", subtitleOptions: { fontSize: 24, marginV: 10 } },
+    );
+
+    const args = command._getArguments();
+    expect(args[args.indexOf("-filter_complex") + 1]).toBe(
+      String.raw`[0:v]subtitles=C\\:/录播 \[live\]/it\\\'s\;1.ass[0:video];` +
+        String.raw`[0:video]subtitles=/字幕/a\,b\[2\].srt:force_style='FontSize=24,MarginV=10'[1:video]`,
+    );
+  });
+
   it("高能进度条+弹幕", async () => {
     const files = {
       videoFilePath: "/path/to/video.mp4",

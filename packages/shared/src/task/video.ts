@@ -321,7 +321,7 @@ export class ComplexFilter {
   }
 
   addSubtitleFilter(assFile: string, options?: SubtitleOptions) {
-    let filter = `${escaped(assFile)}`;
+    let filter = escaped(assFile);
     if (options) {
       let forceStyle: string[] = [];
 
@@ -758,7 +758,7 @@ export async function parseMeta(files: { videoFilePath?: string; danmaFilePath?:
  * 生成弹幕压制相关的ffmpeg命令
  * @param {object} files 文件相关
  * @param {string} files.videoFilePath 视频文件路径
- * @param {string} files.assFilePath 弹幕文件路径，不能有空格
+ * @param {string} files.assFilePath 弹幕文件路径
  * @param {string} files.outputPath 输出文件路径
  * @param {object} ffmpegOptions ffmpeg参数
  */
@@ -979,7 +979,7 @@ export const genMergeAssMp4Command = async (
  * 弹幕压制
  * @param {object} files 文件相关
  * @param {string} files.videoFilePath 视频文件路径
- * @param {string} files.assFilePath 弹幕文件路径，不能有空格
+ * @param {string} files.assFilePath 弹幕文件路径
  * @param {string} files.outputPath 输出文件路径
  * @param {string} files.hotProgressFilePath 高能进度条文件路径
  * @param {string} files.subtitlePath 字幕文件路径

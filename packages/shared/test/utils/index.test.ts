@@ -28,6 +28,17 @@ describe("escaped", () => {
     const output = escaped(input);
     expect(output).toEqual("file\\\\:with\\\\:colons.txt");
   });
+
+  it.each([
+    ["[live]clip.ass", String.raw`\[live\]clip.ass`],
+    ["it's.ass", String.raw`it\\\'s.ass`],
+    ["a;b.ass", String.raw`a\;b.ass`],
+    ["a,b.ass", String.raw`a\,b.ass`],
+    ["a=b.ass", String.raw`a\\=b.ass`],
+    [" leading.ass", String.raw`\\ leading.ass`],
+  ])("转义 FFmpeg 滤镜中的字幕文件名 %s", (file, expected) => {
+    expect(escaped(file)).toBe(expected);
+  });
 });
 
 describe("RGB2BGR", () => {
