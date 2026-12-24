@@ -131,11 +131,11 @@ importers:
         specifier: ^1.0.9
         version: 1.0.9
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       font-ls:
-        specifier: 0.6.7
-        version: 0.6.7
+        specifier: 0.6.8
+        version: 0.6.8
       onnxruntime-node:
         specifier: 1.21.0
         version: 1.21.0
@@ -577,8 +577,8 @@ importers:
         specifier: ^14.0.0
         version: 14.0.0
       '@renmu/bili-api':
-        specifier: 2.15.9
-        version: 2.15.9
+        specifier: 2.16.0
+        version: 2.16.0
       awilix:
         specifier: ^11.0.4
         version: 11.0.4
@@ -705,8 +705,8 @@ importers:
         specifier: 1.8.0
         version: 1.8.0
       '@renmu/bili-api':
-        specifier: 2.15.9
-        version: 2.15.9
+        specifier: 2.16.0
+        version: 2.16.0
       '@renmu/fluent-ffmpeg':
         specifier: 2.3.3
         version: 2.3.3
@@ -818,8 +818,8 @@ importers:
         version: 2.1.2
     devDependencies:
       '@renmu/bili-api':
-        specifier: 2.15.9
-        version: 2.15.9
+        specifier: 2.16.0
+        version: 2.16.0
 
 packages:
 
@@ -1485,8 +1485,8 @@ packages:
   '@protobufjs/utf8@1.1.0':
     resolution: {integrity: sha512-Vvn3zZrhQZkkBE8LSuW3em98c0FwgO4nxzv6OdSxPKJIEKY2bGbHn+mhGIPerzI4twdxaP8/0+06HBpwf345Lw==}
 
-  '@renmu/bili-api@2.15.9':
-    resolution: {integrity: sha512-vM7gGa+vGC6CnI2vpdbk2oQ+Dp76HXJHcFWg9GGRVmxHonKcF8DhqV7zzAxTrQ2+xxP/+QB13ldFPraDJ0RJKQ==}
+  '@renmu/bili-api@2.16.0':
+    resolution: {integrity: sha512-uk3SXOSNnvE7rZeMyVbJuogqUegvlsqYa5Ei9icBeDW9QmSVO6tuPSZgYVhjwCVpBDSl4RxDy751t+cG6/6mNg==}
     engines: {node: '>=18'}
 
   '@renmu/fluent-ffmpeg@2.3.3':
@@ -2626,10 +2626,6 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  better-sqlite3@13.0.3:
-    resolution: {integrity: sha512-RbOBxmLBG8uvFUc15X9+9SFemKcQ0WBuISBVkpuiaUB2qblC8UWlHEjdWVoZ8AdhSwmoEgsiXKfopX0CQxaACQ==}
-    engines: {node: '>=22'}
-
   better-sqlite3@13.2.0:
     resolution: {integrity: sha512-Z8Q/9x/uNyKxA1v4FNodyItRVRw1TeKBrmj32JhxhR0ceNcBY+wMobt/Bv7M7TzwPAXjnZRtNaEsATnUZSKWZQ==}
     engines: {node: '>=22'}
@@ -3606,9 +3602,6 @@ packages:
     peerDependenciesMeta:
       debug:
         optional: true
-
-  font-ls@0.6.7:
-    resolution: {integrity: sha512-uWE1FUNDhs7oouE1irDBNexM6WqHfkqQSVwY1SGGyZGg1ijE3fa2qH2Dv7ibAb9k5PUIGjBxcu+8Lt0w8pgjiw==}
 
   font-ls@0.6.8:
     resolution: {integrity: sha512-lgdqc5PYdlgQjOxuIwGBI1WCerC052XMmTUD0dIIV5OGymUap7+oNF5tnBelGQj64RWNv0US0wN6atvdHbp+OA==}
@@ -5474,6 +5467,7 @@ packages:
 
   sm-crypto@0.3.13:
     resolution: {integrity: sha512-ztNF+pZq6viCPMA1A6KKu3bgpkmYti5avykRHbcFIdSipFdkVmfUw2CnpM2kBJyppIalqvczLNM3wR8OQ0pT5w==}
+    deprecated: 本仓库已不再维护，不再修复任何问题（包括安全问题），请迁移到仍在维护的国密实现
 
   smart-buffer@4.2.0:
     resolution: {integrity: sha512-94hK0Hh8rPqQl2xXc3HsaBoOXKV20MToPkcXvwbISWLEs+64sBq5kFgn2kJDHb1Pry9yrP0dxrCI9RRci7RXKg==}
@@ -7049,7 +7043,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.0': {}
 
-  '@renmu/bili-api@2.15.9':
+  '@renmu/bili-api@2.16.0':
     dependencies:
       '@bufbuild/protobuf': 2.13.0
       '@renmu/throttle': 1.0.3
@@ -8262,10 +8256,6 @@ snapshots:
       which: 2.0.2
       yargs: 16.2.0
 
-  better-sqlite3@13.0.3:
-    dependencies:
-      node-addon-api: 8.5.0
-
   better-sqlite3@13.2.0:
     dependencies:
       node-addon-api: 8.5.0
@@ -9356,11 +9346,6 @@ snapshots:
       webworkify-webpack: https://codeload.github.com/xqq/webworkify-webpack/tar.gz/24d1e719b4a6cac37a518b2bb10fe124527ef4ef
 
   follow-redirects@1.15.11: {}
-
-  font-ls@0.6.7:
-    dependencies:
-      node-abi: 3.98.0
-      node-addon-api: 8.5.0
 
   font-ls@0.6.8:
     dependencies:

@@ -28,7 +28,7 @@
     "arktype": "^2.1.2"
   },
   "devDependencies": {
-    "@renmu/bili-api": "2.15.9"
+    "@renmu/bili-api": "2.16.0"
   },
   "scripts": {
     "build": "tsc",
