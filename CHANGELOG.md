@@ -1,4 +1,10 @@
-# Next
+# 4.4.0(2026.12.24)
+
+## 测试
+
+特化版ffmpeg加速压制，约能减少50%压制时间，仅供测试，未经过严格测试，替换前请进行备份，如果gpu压制报错请升级驱动
+
+地址：https://github.com/renmu123/FFmpeg-Builds/releases
 
 ## 功能
 

@@ -1,6 +1,6 @@
 {
   "name": "@bililive-tools/stream-get",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "parse live stream url",
   "main": "./lib/index.js",
   "type": "module",
